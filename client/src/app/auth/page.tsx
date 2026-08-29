@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { supabase } from '@/lib/api';
-import { Sparkles, Mail, Lock, Loader2, AlertCircle } from 'lucide-react';
+import { Sparkles, Mail, Lock, Loader2, AlertCircle, CheckCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 
 export default function AuthPage() {
@@ -28,7 +28,7 @@ export default function AuthPage() {
       } else {
         const { error } = await supabase.auth.signUp({ email, password });
         if (error) throw error;
-        setMessage('Success! You may now sign in.');
+        setMessage(`Success! A confirmation email has been sent to ${email}. Please check your inbox and verify your email before signing in.`);
         setIsLogin(true);
       }
     } catch (err: any) {
@@ -59,8 +59,9 @@ export default function AuthPage() {
         )}
 
         {message && (
-          <div className="mb-6 p-4 bg-green-50 text-green-700 rounded-xl text-sm text-center font-medium">
-            <p>{message}</p>
+          <div className="mb-6 p-4 bg-green-50 text-green-800 border border-green-100 rounded-2xl flex gap-3 text-sm leading-relaxed items-start">
+            <CheckCircle className="w-5 h-5 text-green-600 flex-shrink-0 mt-0.5 animate-pulse" />
+            <p className="font-medium">{message}</p>
           </div>
         )}
 
