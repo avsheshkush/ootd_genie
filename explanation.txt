@@ -1,0 +1,203 @@
+# OOTD Genie Phase 1 Implementation Breakdown
+
+## 1. Directory Structure Overview
+The project is split into a monorepo-style setup containing two completely decoupled applications:
+- `client/`: The frontend application powered by Next.js (App Router), React, and TailwindCSS.
+- `server/`: The backend REST API powered by Node.js and Express.
+
+This structure allows the frontend and backend to scale and deploy independently, while interacting purely via HTTP requests.
+
+---
+
+## 2. Server (Backend) Files Explained
+
+### `server/package.json`
+- **Purpose**: Defines the Node.js project, its scripts (`dev` for nodemon, `start` for production), and dependencies.
+- **Key Detail**: It includes `"type": "module"`, meaning we are using modern ES6 `import/export` syntax instead of traditional CommonJS (`require()`).
+
+### `server/.env.example`
+- **Purpose**: A template for required environment variables. It prevents secret keys from being checked into version control. Developers copy this to `.env` and fill in the values to run the backend locally.
+
+### `server/server.js`
+- **Purpose**: The entry point for the Express backend.
+- **Responsibilities**:
+  - Sets up global middleware (`cors` to allow the Next.js frontend to talk to it, `express.json()` to parse incoming JSON bodies).
+  - Configures a `/health` endpoint to verify the server is running.
+  - Implements a global error handler that safely catches unhandled errors and returns a 500 status code (and hides stack traces in production).
+
+### `server/config/supabase.js`
+- **Purpose**: Initializes and exports the Supabase database clients used by the backend to interact with PostgreSQL.
+- **How it works**: 
+  - `supabase` (Standard Client): Initialized with the `SUPABASE_ANON_KEY`. This acts as a public client with restricted permissions. 
+  - `supabaseAdmin` (Admin Client): Initialized with the `SUPABASE_SERVICE_ROLE_KEY`. This bypasses Row Level Security (RLS). It exists for privileged backend operations (like background cron jobs or webhooks) where standard user permissions shouldn't apply.
+
+### `server/middleware/requireAuth.js`
+- **Purpose**: Secures our API routes by ensuring only authenticated users can access them.
+- **How authentication flows from Next.js to Express**:
+  1. The user logs into the Next.js frontend via Supabase Auth.
+  2. The Next.js frontend receives a JWT (JSON Web Token) from Supabase.
+  3. When Next.js makes an API request to the Express backend (via `axios` or `fetch`), it attaches this JWT in the `Authorization: Bearer <token>` header.
+  4. The Express `requireAuth.js` middleware intercepts the request, extracts the token, and verifies it using `supabase.auth.getUser(token)`.
+  5. If valid, it attaches the `user` object to the Express `req` object and calls `next()`, allowing the route handler to proceed securely.
+
+### `server/db/schema.sql`
+- **Purpose**: Contains the raw PostgreSQL commands to create the database architecture.
+- **How RLS protects user data**:
+  Row Level Security (RLS) is a PostgreSQL feature that restricts which rows a database user can read/write.
+  - We enable RLS on all tables (`clothes`, `outfits`, `outfit_items`).
+  - We wrote policies like `USING (auth.uid() = user_id)`.
+  - When the backend or frontend queries the database on behalf of a user, Supabase injects the user's ID into the database transaction session (as `auth.uid()`).
+  - PostgreSQL automatically enforces the policy at the database level, ensuring a user can *never* fetch, update, or delete clothes/outfits belonging to another user, even if the backend code contains a bug.
+
+---
+
+## 3. Client (Frontend) Files Explained
+
+### `client/` (Next.js Application)
+- **Purpose**: The user interface. It was scaffolded using the latest Next.js 15 App Router (`app/` directory).
+- **Dependencies**: 
+  - `@supabase/supabase-js` is used here to handle user login, sign-up, and session management directly on the client.
+  - `axios` is installed to make clean, configured HTTP requests to the Express backend (`http://localhost:5000`).
+  - `lucide-react` is ready to supply modern SVG icons for the UI.
+
+### `client/.env.local.example`
+- **Purpose**: The environment variable template for the Next.js app.
+- **Key Detail**: Variables prefixed with `NEXT_PUBLIC_` are safely exposed to the browser. Next.js uses these to know where your Supabase project is and where your Express API lives (`NEXT_PUBLIC_API_URL`).
+
+---
+
+# OOTD Genie Phase 2 Implementation Breakdown
+
+## 1. Backend Ingestion & Services
+
+### `server/middleware/upload.js`
+- **Purpose**: Handles incoming file uploads using the `multer` library.
+- **Why it exists**: When the frontend uploads an image, it sends a `multipart/form-data` request. Express cannot natively parse this. Multer acts as a bridge.
+- **Details**: It uses `memoryStorage()`, meaning the image buffer stays in RAM rather than being saved to disk. It enforces a strict 5MB size limit and a file filter allowing only JPEG, PNG, and WEBP formats to protect against malicious uploads.
+
+### `server/schemas/clothesSchema.js`
+- **Purpose**: Defines the data validation schema for clothing items using `zod`.
+- **Why it exists**: Our PostgreSQL database uses generic `TEXT` fields for attributes (category, color, fit, etc.). To prevent garbage data (e.g., someone passing "category: rocket_ship"), Zod strictly enforces the exact Enums that are allowed to enter the database.
+
+### `server/services/visionService.js`
+- **Purpose**: Contains the integration with Google's Gemini GenAI to perform vision tagging.
+- **Why it exists**: Abstracting this into a "Service" separates the complex AI logic from the HTTP controllers, keeping the architecture clean.
+- **Details**: Uses `gemini-2.5-flash` to extract tags. A strict `responseSchema` is passed in the config, ensuring that Gemini natively replies in the exact JSON format that matches our Zod `ClothingSchema`.
+
+### `server/controllers/clothesController.js`
+- **Purpose**: Contains the core business logic (the "C" in MVC) handling HTTP requests for the `/api/clothes` endpoints.
+- **How it works**:
+  - `uploadCloth`: Handles the complex ingestion pipeline. It uploads the image to Supabase Storage, calls the `visionService` to get tags, validates those tags with Zod, and inserts the result into the Postgres DB. Critically, it wraps this in a `try/catch`. If the Postgres insert fails, the `catch` block checks if an image was uploaded to Storage and issues a `remove()` command to delete it, preventing "orphaned" storage files.
+  - `getClothes`: Fetches all clothing rows for the logged-in user. It maps over them and generates temporary (1-hour) Signed URLs from Supabase Storage so the frontend can securely display the images.
+  - `updateCloth`: A PATCH route allowing the user to manually correct AI tags. It scopes the database update explicitly to `req.user.id`.
+  - `deleteCloth`: Deletes both the database row AND the file in Supabase Storage.
+
+### `server/routes/clothesRoutes.js`
+- **Purpose**: Wires the controller functions to the correct HTTP methods and URLs (GET, POST, PATCH, DELETE).
+- **Why it exists**: It applies the `requireAuth` middleware to the entire route block, guaranteeing every `/api/clothes` route is locked down by authentication.
+
+---
+
+## 2. Frontend Next.js Architecture
+
+### `client/src/lib/api.ts`
+- **Purpose**: An Axios utility instance used globally by the frontend to communicate with the Express backend.
+- **How authentication flows**: It implements an Axios Interceptor. Every time an API request is made, the interceptor pauses the request, calls `supabase.auth.getSession()` to fetch the current user's session token, and automatically attaches it as the `Authorization: Bearer <token>` header. This ensures the Express backend always receives the authenticated context.
+
+### `client/src/types/clothing.ts`
+- **Purpose**: Defines TypeScript interfaces (types) for the frontend.
+- **Why it exists**: Ensuring type safety across the frontend. It maps exactly to what the Express backend (and Zod) outputs, enabling autocomplete and preventing typo-based bugs in Next.js.
+
+### `client/src/app/wardrobe/page.tsx`
+- **Purpose**: The main Digital Closet User Interface.
+- **How it works**:
+  - Contains an interactive drag-and-drop / click-to-upload zone.
+  - Manages frontend states like `loading`, `uploading`, and `clothes` array.
+  - When an image is uploaded, it handles the POST request via FormData and triggers a re-fetch of the clothes list to retrieve the newly generated Signed URL from the backend.
+  - Renders the image grid and the UI tag "badges" to visualize the AI's analysis.
+  - Includes a modal form to submit PATCH requests for manually correcting tags.
+
+---
+
+# OOTD Genie Phase 3 Implementation Breakdown
+
+## 1. Backend Schemas & Data Validation
+
+### `server/schemas/outfitSchema.js`
+- **Purpose**: Defines a strict Zod schema for the outfit generation HTTP requests (`GenerateOutfitSchema`).
+- **Why it exists**: It ensures that the client provides valid data before the server begins heavy computation. It validates the `occasion` enum, ensures coordinates are numbers, and guarantees that any arrays of excluded items are properly formatted UUIDs.
+
+## 2. Recommendation & AI Services
+
+### `server/services/weatherService.js`
+- **Purpose**: Fetches real-time weather data based on the user's latitude and longitude using the Open-Meteo API.
+- **Why it exists**: Contextual awareness is the core feature of OOTD Genie. This service translates raw temperatures and cryptic WMO weather codes into easy-to-understand strings (e.g., `very_cold`, `Rain / Drizzle`) that the styling engine can use.
+- **Details**: It includes a custom, highly efficient in-memory JavaScript `Map` to cache weather requests for 10 minutes. This prevents spamming the external API and drastically speeds up outfit generation times. It also features robust fallback logic if the user provides invalid coordinates or the API goes down.
+
+### `server/services/outfitService.js`
+- **Purpose**: The "Heuristic Engine." This is the deterministic, mathematical core of the styling algorithm.
+- **Why it exists**: Passing an entire wardrobe (potentially hundreds of items) to an LLM like Gemini is too slow, expensive, and prone to hallucinations. This service acts as a powerful filter before Gemini is even involved.
+- **Details**: 
+  - First, it verifies the user actually has enough clothes (throwing a `422 INSUFFICIENT_WARDROBE` error if not).
+  - It rapidly generates outfits by combining tops, bottoms, dresses, and optionally shoes/outerwear, explicitly avoiding items the user just rejected.
+  - It runs a strict 0-100 scoring gauntlet on every outfit. It algorithmically penalizes bad ideas (e.g., heavy coats in hot weather, clashing patterns, oversized-on-oversized fits) and rewards good ones (e.g., matching formalities, balanced layers).
+  - It mathematically isolates the Top 10 best possible outfits.
+
+### `server/services/geminiService.js`
+- **Purpose**: Interfaces with the `gemini-2.5-flash` AI to act as the final "Stylist."
+- **Why it exists**: While the `outfitService` is great at math and rules, Gemini is great at aesthetics and subjective fashion logic. 
+- **Details**: It takes the Top 10 mathematical candidates and asks Gemini to pick the single best one and write a styling rationale for the user. Crucially, it wraps this API call in a `try/catch`. If Gemini hallucinates an invalid index or times out, the service safely falls back to index `0` (the mathematically highest-scoring outfit), ensuring the app never crashes during generation.
+
+## 3. Controllers & Routing
+
+### `server/controllers/outfitController.js`
+- **Purpose**: The orchestrator for the entire Phase 3 pipeline.
+- **How it works**:
+  1. Validates the incoming request body using Zod.
+  2. Calls the `weatherService` to get the context.
+  3. Fetches the user's entire inventory from Supabase.
+  4. Calls the `outfitService` to mathematically prune and score the top candidates.
+  5. Passes the candidates to the `geminiService` for final selection.
+  6. Reuses the exact Signed URL generation logic from Phase 2 to securely grant temporary access to the winning item images.
+  7. Returns the complete package (the outfit, rationale, and weather context) to the client.
+
+### `server/routes/outfitRoutes.js`
+- **Purpose**: Exposes the `POST /api/outfits/generate` endpoint.
+- **Why it exists**: It cleanly maps the controller to the URL and ensures the route is securely protected behind the `requireAuth` middleware.
+
+---
+
+# OOTD Genie Phase 4 Implementation Breakdown
+
+## 1. Backend Database & Controllers
+
+### `server/db/migrations/phase4_update.sql`
+- **Purpose**: Alters the existing `outfits` table to add persistence columns.
+- **Why it exists**: While Phase 1 set up the core relational links, Phase 4 requires storing the contextual metadata of an outfit so that when a user looks back at their gallery, they know *why* an outfit was suggested (the temperature, weather, time of day, and whether they favorited it).
+
+### `server/controllers/outfitController.js` (Updates)
+- **Purpose**: Added the core CRUD (Create, Read, Update, Delete) methods for saving outfits to the database.
+- **How it works**:
+  - `saveOutfit`: This uses strict transactional logic. First, it queries the database to ensure the `req.user.id` actually owns every single clothing item ID being saved (preventing malicious ID spoofing). Then, it inserts the parent outfit record, followed by the `outfit_items` junction records. If the junction insert fails, it immediately rolls back by deleting the parent outfit, preventing "ghost" outfits from cluttering the database.
+  - `getSavedOutfits`: Executes an advanced Supabase relational query. It fetches outfits and simultaneously joins the nested `clothing_item` data through the junction table. It then generates Signed URLs for every image in one highly optimized pass.
+  - `toggleFavoriteOutfit` & `deleteOutfit`: Simple, fast mutations strictly scoped to the `req.user.id` to prevent unauthorized modification.
+
+## 2. Frontend React UI
+
+### `client/src/lib/api.ts` (Updates)
+- **Purpose**: Added explicit wrapper functions (`generateOutfit`, `saveOutfit`, `getSavedOutfits`, etc.) around the Axios instance. 
+- **Why it exists**: Keeps the React components clean and purely focused on UI state, rather than worrying about HTTP headers and JSON parsing.
+
+### `client/src/app/studio/page.tsx`
+- **Purpose**: The interactive Styling Studio where users actually request new outfits.
+- **How it works**:
+  - Uses a `useEffect` hook on mount to automatically ping `navigator.geolocation` in the browser, silently fetching the user's local coordinates.
+  - Passes the coordinates and user selections (Occasion, Time of Day) to the backend `generateOutfit` pipeline.
+  - Beautifully renders the resulting Top-to-Bottom outfit using Next.js `<Image>` components, loading spinners, and the styling rationale in a stylist callout card.
+  - Includes a button to "Try Another," which passes the *current* items back to the API in the `exclude_combinations` array, guaranteeing a fresh look.
+
+### `client/src/app/saved/page.tsx`
+- **Purpose**: The Gallery where users view their previously saved outfits.
+- **How it works**: 
+  - On mount, fetches all outfits via the `getSavedOutfits` route and renders them in a responsive CSS Grid layout.
+  - Implements **Optimistic UI Updates**. When a user clicks the "Heart" to favorite an outfit or the "Trash" to delete it, the React state is updated *instantly*, before the API call even finishes. This provides a lightning-fast, premium user experience. If the background API call fails, it quietly reverts the UI to the previous state.
