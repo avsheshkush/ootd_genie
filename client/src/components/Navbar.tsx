@@ -5,11 +5,12 @@ import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { supabase } from '@/lib/api';
 import { User } from '@supabase/supabase-js';
-import { Sparkles, Shirt, Heart, LogIn, LogOut } from 'lucide-react';
+import { Sparkles, Shirt, Heart, LogIn, LogOut, Menu, X } from 'lucide-react';
 
 export default function Navbar() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
 
@@ -56,9 +57,8 @@ export default function Navbar() {
               <span className="font-bold text-xl text-gray-900 tracking-tight">OOTD Genie</span>
             </Link>
 
-
-
-            <div className="hidden sm:ml-6 sm:flex sm:space-x-4">
+            {/* Desktop Navigation Links */}
+            <div className="hidden md:ml-6 md:flex md:space-x-4">
               <Link 
                 href="/wardrobe" 
                 className={`inline-flex items-center px-3 pt-1 border-b-2 text-sm font-medium gap-2 transition-colors ${
@@ -92,7 +92,8 @@ export default function Navbar() {
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
+          {/* Desktop Right Navigation Actions */}
+          <div className="hidden md:flex items-center gap-4">
             {!loading && user ? (
               <div className="flex items-center gap-4">
                 {/* Logged in User Icon / Status on Top Right */}
@@ -107,7 +108,7 @@ export default function Navbar() {
                     {/* Glowing online status dot */}
                     <span className="absolute -bottom-0.5 -right-0.5 block h-2.5 w-2.5 rounded-full ring-2 ring-white bg-green-500 animate-pulse" />
                   </div>
-                  <span className="text-xs text-purple-700 font-semibold max-w-[120px] truncate hidden sm:inline-block">
+                  <span className="text-xs text-purple-700 font-semibold max-w-[120px] truncate">
                     {user.email?.split('@')[0]}
                   </span>
                   
@@ -135,8 +136,96 @@ export default function Navbar() {
               </Link>
             )}
           </div>
+
+          {/* Mobile Menu Button (Hamburger) */}
+          <div className="flex items-center md:hidden">
+            <button
+              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+              className="text-gray-500 hover:text-gray-700 p-2 focus:outline-none cursor-pointer rounded-lg hover:bg-gray-100 transition"
+            >
+              {isMobileMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+            </button>
+          </div>
         </div>
       </div>
+
+      {/* Mobile Drawer Overlay */}
+      {isMobileMenuOpen && (
+        <div className="md:hidden bg-white border-b border-gray-100 px-4 pt-2 pb-4 space-y-2 shadow-inner animate-fade-in">
+          <Link 
+            href="/wardrobe" 
+            onClick={() => setIsMobileMenuOpen(false)}
+            className={`flex items-center gap-2 py-2.5 px-3 rounded-xl text-base font-semibold transition-colors ${
+              isActive('/wardrobe') 
+                ? 'bg-purple-50 text-purple-600' 
+                : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+            }`}
+          >
+            <Shirt className="h-5 w-5" /> Digital Closet
+          </Link>
+          <Link 
+            href="/studio" 
+            onClick={() => setIsMobileMenuOpen(false)}
+            className={`flex items-center gap-2 py-2.5 px-3 rounded-xl text-base font-semibold transition-colors ${
+              isActive('/studio') 
+                ? 'bg-purple-50 text-purple-600' 
+                : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+            }`}
+          >
+            <Sparkles className="h-5 w-5" /> Styling Studio
+          </Link>
+          <Link 
+            href="/saved" 
+            onClick={() => setIsMobileMenuOpen(false)}
+            className={`flex items-center gap-2 py-2.5 px-3 rounded-xl text-base font-semibold transition-colors ${
+              isActive('/saved') 
+                ? 'bg-purple-50 text-purple-600' 
+                : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+            }`}
+          >
+            <Heart className="h-5 w-5" /> Saved Outfits
+          </Link>
+          
+          <div className="border-t border-gray-100 pt-3 mt-2 flex flex-col gap-2">
+            {!loading && user ? (
+              <>
+                <div className="flex items-center gap-2 px-3 py-2 bg-purple-50/50 rounded-xl">
+                  <div className="relative flex items-center justify-center flex-shrink-0">
+                    <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-purple-600 to-pink-500 flex items-center justify-center text-white text-xs font-bold shadow-sm">
+                      {user.email?.[0].toUpperCase() || 'U'}
+                    </div>
+                    <span className="absolute -bottom-0.5 -right-0.5 block h-2.5 w-2.5 rounded-full ring-2 ring-white bg-green-500 animate-pulse" />
+                  </div>
+                  <span className="text-sm text-purple-700 font-semibold truncate">
+                    {user.email}
+                  </span>
+                </div>
+                <button
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    handleSignOut();
+                  }}
+                  className="w-full text-left text-red-600 hover:bg-red-50 flex items-center gap-2 text-base font-semibold py-2.5 px-3 rounded-xl transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-5 h-5" /> Sign Out
+                </button>
+              </>
+            ) : (
+              <Link 
+                href="/auth" 
+                onClick={() => setIsMobileMenuOpen(false)}
+                className={`flex items-center gap-2 py-2.5 px-3 rounded-xl text-base font-semibold transition-colors ${
+                  isActive('/auth') 
+                    ? 'bg-purple-50 text-purple-600' 
+                    : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+                }`}
+              >
+                <LogIn className="w-5 h-5" /> Account / Sign In
+              </Link>
+            )}
+          </div>
+        </div>
+      )}
     </nav>
   );
 }

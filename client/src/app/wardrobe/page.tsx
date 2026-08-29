@@ -198,7 +198,7 @@ export default function WardrobePage() {
             <p>Upload an item to get started!</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
             {clothes.map((item) => (
               <div key={item.id} className="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-100 flex flex-col">
                 <div className="h-48 bg-gray-100 relative group">
@@ -207,23 +207,23 @@ export default function WardrobePage() {
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-gray-400">No Image</div>
                   )}
-                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-4">
+                  <div className="absolute inset-0 bg-black/30 md:bg-black/40 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 sm:gap-4">
                     <button
                       onClick={() => {
                         setSelectedItem(item);
                         setIsEditModalOpen(true);
                       }}
-                      className="p-2 bg-white text-gray-900 rounded-full hover:bg-gray-100 transition"
+                      className="w-10 h-10 flex items-center justify-center bg-white text-gray-900 rounded-full hover:bg-gray-100 transition shadow-sm cursor-pointer"
                       title="Edit Tags"
                     >
-                      <Edit2 size={16} />
+                      <Edit2 size={18} />
                     </button>
                     <button
                       onClick={() => handleDelete(item.id)}
-                      className="p-2 bg-white text-red-600 rounded-full hover:bg-red-50 transition"
+                      className="w-10 h-10 flex items-center justify-center bg-white text-red-600 rounded-full hover:bg-red-50 transition shadow-sm cursor-pointer"
                       title="Delete Item"
                     >
-                      <Trash2 size={16} />
+                      <Trash2 size={18} />
                     </button>
                   </div>
                 </div>
@@ -262,7 +262,7 @@ export default function WardrobePage() {
         {/* Upload Modal */}
         {isUploadModalOpen && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 animate-fade-in">
-            <div className={`bg-white rounded-3xl shadow-xl w-full ${uploadQueue.length > 0 ? 'max-w-2xl' : 'max-w-md'} p-6 relative transition-all duration-300 border border-gray-100`}>
+            <div className={`bg-white rounded-3xl shadow-xl w-[95%] sm:w-full ${uploadQueue.length > 0 ? 'max-w-2xl' : 'max-w-md md:max-w-lg'} p-5 sm:p-6 relative transition-all duration-300 border border-gray-100`}>
               <button 
                 onClick={handleCloseUploadModal} 
                 disabled={isProcessingQueue}
@@ -377,7 +377,7 @@ export default function WardrobePage() {
                     <button
                       onClick={clearQueue}
                       disabled={isProcessingQueue}
-                      className="w-full sm:w-auto px-4 py-2 text-sm font-semibold text-gray-500 hover:text-red-600 disabled:opacity-30 disabled:cursor-not-allowed hover:bg-red-50 sm:hover:bg-transparent rounded-lg transition cursor-pointer"
+                      className="w-full sm:w-auto px-4 py-2.5 sm:py-2 text-base sm:text-sm font-semibold text-gray-500 hover:text-red-600 disabled:opacity-30 disabled:cursor-not-allowed hover:bg-red-50 sm:hover:bg-transparent rounded-xl transition cursor-pointer"
                     >
                       Clear Queue
                     </button>
@@ -386,7 +386,7 @@ export default function WardrobePage() {
                       <button
                         onClick={handleCloseUploadModal}
                         disabled={isProcessingQueue}
-                        className="px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50 rounded-xl disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
+                        className="px-4 py-2.5 sm:py-2 text-base sm:text-sm font-semibold text-gray-600 hover:bg-gray-50 rounded-xl disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
                       >
                         Cancel
                       </button>
@@ -394,7 +394,7 @@ export default function WardrobePage() {
                       <button
                         onClick={processQueue}
                         disabled={isProcessingQueue || !uploadQueue.some(i => i.status === 'pending' || i.status === 'failed')}
-                        className="w-full sm:w-auto px-5 py-2.5 bg-black hover:bg-gray-800 disabled:bg-gray-100 text-white disabled:text-gray-400 rounded-xl text-sm font-semibold transition flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-gray-200 disabled:shadow-none"
+                        className="w-full sm:w-auto px-5 py-3 sm:py-2.5 bg-black hover:bg-gray-800 disabled:bg-gray-100 text-white disabled:text-gray-400 rounded-xl text-base sm:text-sm font-semibold transition flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-gray-200 disabled:shadow-none"
                       >
                         {isProcessingQueue ? (
                           <>

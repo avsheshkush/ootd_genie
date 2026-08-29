@@ -79,10 +79,10 @@ export default function SavedGallery() {
           </Link>
         </div>
       ) : (
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 md:gap-8">
           {outfits.map((outfit) => (
             <div key={outfit.id} className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden flex flex-col group transition-all hover:shadow-md">
-              <div className="grid grid-cols-2 gap-1 p-1 bg-gray-100 h-64">
+              <div className="grid grid-cols-2 gap-1 p-1 bg-gray-100 h-40 sm:h-56 md:h-64">
                 {outfit.items.slice(0, 4).map((item: any, idx: number) => (
                   <div key={item.id} className="relative w-full h-full bg-white rounded-sm overflow-hidden">
                     {item.image_url ? (
@@ -92,7 +92,7 @@ export default function SavedGallery() {
                 ))}
               </div>
               
-              <div className="p-5 flex flex-col flex-grow">
+              <div className="p-4 sm:p-5 flex flex-col flex-grow">
                 <div className="flex gap-2 mb-3">
                   <span className="px-3 py-1 bg-purple-100 text-purple-800 text-xs font-semibold rounded-full capitalize">
                     {outfit.occasion}
@@ -113,13 +113,13 @@ export default function SavedGallery() {
                   <div className="flex items-center gap-2">
                     <button 
                       onClick={() => handleFavorite(outfit.id, outfit.is_favorite)}
-                      className="p-2 hover:bg-gray-100 rounded-full transition-colors"
+                      className="w-10 h-10 flex items-center justify-center hover:bg-gray-100 rounded-full transition-colors shadow-sm cursor-pointer"
                     >
                       <Heart className={`w-5 h-5 ${outfit.is_favorite ? 'fill-pink-500 text-pink-500' : 'text-gray-400'}`} />
                     </button>
                     <button 
                       onClick={() => handleDelete(outfit.id)}
-                      className="p-2 hover:bg-red-50 text-gray-400 hover:text-red-500 rounded-full transition-colors opacity-0 group-hover:opacity-100"
+                      className="w-10 h-10 flex items-center justify-center hover:bg-red-50 text-gray-400 hover:text-red-500 rounded-full transition-colors opacity-100 sm:opacity-0 sm:group-hover:opacity-100 shadow-sm cursor-pointer"
                     >
                       <Trash2 className="w-5 h-5" />
                     </button>

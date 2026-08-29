@@ -215,7 +215,7 @@ export default function Studio() {
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {outfit.items.map((item: any) => (
-              <div key={item.id} className="relative aspect-[3/4] rounded-2xl overflow-hidden shadow-sm group bg-gray-50 border border-gray-100">
+              <div key={item.id} className="h-36 sm:h-48 md:h-64 w-full relative rounded-2xl overflow-hidden shadow-sm group bg-gray-50 border border-gray-100 flex-shrink-0">
                 {item.image_url ? (
                   <Image src={item.image_url} alt={item.category} fill className="object-cover" unoptimized />
                 ) : (
