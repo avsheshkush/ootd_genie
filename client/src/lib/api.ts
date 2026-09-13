@@ -55,3 +55,13 @@ export const getWeatherContext = async (lat?: number, lon?: number) => {
   const { data } = await api.get('/weather', { params: { latitude: lat, longitude: lon } });
   return data.weather;
 };
+
+export const getAnalytics = async () => {
+  const { data } = await api.get('/analytics');
+  return data;
+};
+
+export const logWear = async (clothing_item_ids: string[]) => {
+  const { data } = await api.post('/analytics/wear', { clothing_item_ids });
+  return data;
+};

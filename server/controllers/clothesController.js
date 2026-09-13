@@ -60,6 +60,7 @@ export const uploadCloth = async (req, res) => {
 
   } catch (error) {
     console.error('Error during clothing upload pipeline:', error);
+    import('fs').then(fs => fs.appendFileSync('upload_error_log.txt', error.stack + '\n'));
     
     // Critical Rollback
     if (storageUploadSuccess) {

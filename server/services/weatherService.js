@@ -1,6 +1,50 @@
 const weatherCache = new Map();
 const CACHE_DURATION_MS = 10 * 60 * 1000; // 10 minutes
 
+/**
+ * Reverse-geocode latitude and longitude into a human-readable city or locality name.
+ */
+export const getCityName = async (lat, lon) => {
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3500);
+
+    const geoUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`;
+    const res = await fetch(geoUrl, { signal: controller.signal });
+    clearTimeout(timeoutId);
+
+    if (res.ok) {
+      const data = await res.json();
+      const cityName = data.city || data.locality || data.principalSubdivision || data.countryName;
+      if (cityName) return cityName;
+    }
+  } catch {
+    // Fail silently to fallback
+  }
+
+  // Fallback to OpenStreetMap Nominatim
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3500);
+    const osmUrl = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`;
+    const res = await fetch(osmUrl, {
+      signal: controller.signal,
+      headers: { 'User-Agent': 'OOTDGenieApp/1.0' }
+    });
+    clearTimeout(timeoutId);
+
+    if (res.ok) {
+      const data = await res.json();
+      const cityName = data.address?.city || data.address?.town || data.address?.village || data.address?.municipality || data.address?.county;
+      if (cityName) return cityName;
+    }
+  } catch {
+    // Fail silently
+  }
+
+  return 'Local Area';
+};
+
 export const getWeatherData = async (lat, lon) => {
   let validLat = Number(lat);
   let validLon = Number(lon);
@@ -24,7 +68,13 @@ export const getWeatherData = async (lat, lon) => {
 
   try {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${validLat}&longitude=${validLon}&current=temperature_2m,relative_humidity_2m,weather_code,is_day`;
-    const response = await fetch(url);
+    
+    // Fetch weather and city name concurrently
+    const [response, cityName] = await Promise.all([
+      fetch(url),
+      getCityName(validLat, validLon)
+    ]);
+
     if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
     
     const responseData = await response.json();
@@ -57,6 +107,7 @@ export const getWeatherData = async (lat, lon) => {
     }
     
     const data = {
+      city: cityName,
       temperature: temp,
       classification: tempClassification,
       weather_code: wmoCode,
@@ -70,6 +121,7 @@ export const getWeatherData = async (lat, lon) => {
   } catch (error) {
     console.error('Weather fetch error:', error.message);
     return {
+      city: 'Local Area',
       temperature: 20,
       classification: 'mild',
       weather_code: 0,

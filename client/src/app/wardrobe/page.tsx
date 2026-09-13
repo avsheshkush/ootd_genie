@@ -1,9 +1,17 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { Upload, X, Edit2, Loader2, Trash2, Check, AlertCircle, Plus } from 'lucide-react';
-import api from '@/lib/api';
+import Image from 'next/image';
+import Link from 'next/link';
+import { 
+  Upload, X, Edit2, Loader2, Trash2, Check, AlertCircle, Plus, CheckCircle2,
+  Shirt, LayoutGrid, Heart, BarChart2, Settings as SettingsIcon,
+  Search, ChevronDown, List, MoreVertical, LayoutTemplate, Activity,
+  ArrowRight, Sparkles
+} from 'lucide-react';
+import api, { logWear } from '@/lib/api';
 import { ClothingItem } from '@/types/clothing';
+import Sidebar from '@/components/Sidebar';
 
 interface UploadQueueItem {
   id: string;
@@ -19,6 +27,7 @@ export default function WardrobePage() {
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<ClothingItem | null>(null);
+  const [markingId, setMarkingId] = useState<string | null>(null);
 
   // Queue states
   const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
@@ -123,7 +132,17 @@ export default function WardrobePage() {
         );
       } catch (error: any) {
         console.error('Upload failed for item:', item.file.name, error);
-        const errMsg = error.response?.data?.error || 'Failed to upload/tag item.';
+        
+        let errMsg = 'Failed to upload/tag item.';
+        const apiError = error.response?.data?.error;
+        if (apiError) {
+          if (typeof apiError === 'string') {
+            errMsg = apiError;
+          } else if (typeof apiError === 'object' && apiError.message) {
+            errMsg = apiError.message;
+          }
+        }
+
         setUploadQueue(prev =>
           prev.map(i =>
             i.id === item.id ? { ...i, status: 'failed', error: errMsg } : i
@@ -142,6 +161,7 @@ export default function WardrobePage() {
     try {
       await api.delete(`/clothes/${id}`);
       setClothes((prev) => prev.filter((item) => item.id !== id));
+      setIsEditModalOpen(false);
     } catch (error) {
       console.error('Failed to delete:', error);
       alert('Failed to delete item.');
@@ -175,339 +195,455 @@ export default function WardrobePage() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 p-8">
-      <div className="max-w-6xl mx-auto">
-        <div className="flex justify-between items-center mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">My Wardrobe</h1>
-          <button
-            onClick={() => setIsUploadModalOpen(true)}
-            className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 transition"
-          >
-            <Upload size={20} />
-            Add Item
-          </button>
-        </div>
+    <div className="min-h-screen bg-brand-base flex">
+      {/* LEFT SIDEBAR */}
+      <Sidebar />
 
-        {loading ? (
-          <div className="flex justify-center items-center h-64">
-            <Loader2 className="animate-spin text-indigo-600" size={48} />
-          </div>
-        ) : clothes.length === 0 ? (
-          <div className="text-center py-20 text-gray-500">
-            <p>Your wardrobe is empty.</p>
-            <p>Upload an item to get started!</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            {clothes.map((item) => (
-              <div key={item.id} className="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-100 flex flex-col">
-                <div className="h-48 bg-gray-100 relative group">
-                  {item.image_url ? (
-                    <img src={item.image_url} alt={item.category} className="w-full h-full object-cover" />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-gray-400">No Image</div>
-                  )}
-                  <div className="absolute inset-0 bg-black/30 md:bg-black/40 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 sm:gap-4">
-                    <button
-                      onClick={() => {
-                        setSelectedItem(item);
-                        setIsEditModalOpen(true);
-                      }}
-                      className="w-10 h-10 flex items-center justify-center bg-white text-gray-900 rounded-full hover:bg-gray-100 transition shadow-sm cursor-pointer"
-                      title="Edit Tags"
-                    >
-                      <Edit2 size={18} />
-                    </button>
-                    <button
-                      onClick={() => handleDelete(item.id)}
-                      className="w-10 h-10 flex items-center justify-center bg-white text-red-600 rounded-full hover:bg-red-50 transition shadow-sm cursor-pointer"
-                      title="Delete Item"
-                    >
-                      <Trash2 size={18} />
-                    </button>
-                  </div>
+      {/* MAIN CONTENT */}
+      <main className="flex-1 overflow-y-auto">
+         <div className="p-6 md:p-10 lg:p-12 max-w-[1200px] mx-auto space-y-10">
+            
+            {/* Header */}
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pt-4">
+              <div>
+                <div className="text-[10px] font-bold tracking-[0.2em] text-brand-dark/60 uppercase mb-4">
+                  MY WARDROBE
                 </div>
-                <div className="p-4 flex-1 flex flex-col gap-2">
-                  <div className="flex flex-wrap gap-2">
-                    <span className="px-2 py-1 bg-indigo-50 text-indigo-700 text-xs font-medium rounded-md uppercase tracking-wide">
-                      {item.category}
-                    </span>
-                    {item.subtype && (
-                      <span className="px-2 py-1 bg-gray-100 text-gray-600 text-xs rounded-md">
-                        {item.subtype}
-                      </span>
-                    )}
-                    {item.primary_color && (
-                      <span className="px-2 py-1 flex items-center gap-1 bg-gray-100 text-gray-600 text-xs rounded-md">
-                        <div className="w-2 h-2 rounded-full border border-gray-300" style={{ backgroundColor: item.primary_color }} />
-                        {item.primary_color}
-                      </span>
-                    )}
+                <h1 className="text-4xl md:text-[56px] font-serif text-brand-dark mb-4 leading-none">
+                  Your Closet, Smarter.
+                </h1>
+                <p className="text-brand-dark/70 text-[15px] max-w-xl leading-relaxed">
+                  All your clothes in one place. Add, organize and let AI help you style them.
+                </p>
+              </div>
+              <button
+                onClick={() => setIsUploadModalOpen(true)}
+                className="flex items-center justify-center gap-2 bg-brand-dark text-brand-base px-6 py-3.5 rounded-full hover:bg-brand-dark/90 transition-colors shadow-sm font-medium text-sm flex-shrink-0"
+              >
+                <Plus size={16} />
+                Add Clothes
+              </button>
+            </div>
+
+            {/* Stats Row */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-brand-card p-6 rounded-2xl border border-brand-dark/5 shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex items-center justify-center gap-5">
+                <Shirt className="w-6 h-6 text-brand-dark" strokeWidth={1.5} />
+                <div className="text-left">
+                  <div className="text-[28px] leading-none font-medium text-brand-dark mb-1">{clothes.length}</div>
+                  <div className="text-[11px] text-brand-dark/60 font-medium tracking-wide">Total Items</div>
+                </div>
+              </div>
+              <div className="bg-brand-card p-6 rounded-2xl border border-brand-dark/5 shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex items-center justify-center gap-5">
+                <LayoutGrid className="w-6 h-6 text-brand-dark" strokeWidth={1.5} />
+                <div className="text-left">
+                  <div className="text-[28px] leading-none font-medium text-brand-dark mb-1">{new Set(clothes.map(c => c.category)).size}</div>
+                  <div className="text-[11px] text-brand-dark/60 font-medium tracking-wide">Categories</div>
+                </div>
+              </div>
+              <div className="bg-brand-card p-6 rounded-2xl border border-brand-dark/5 shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex items-center justify-center gap-5">
+                <Heart className="w-6 h-6 text-brand-dark" strokeWidth={1.5} />
+                <div className="text-left">
+                  <div className="text-[28px] leading-none font-medium text-brand-dark mb-1">12</div>
+                  <div className="text-[11px] text-brand-dark/60 font-medium tracking-wide">Favorites</div>
+                </div>
+              </div>
+              <div className="bg-brand-card p-6 rounded-2xl border border-brand-dark/5 shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex items-center justify-center gap-5">
+                <Activity className="w-6 h-6 text-brand-dark" strokeWidth={1.5} />
+                <div className="text-left">
+                  <div className="text-[28px] leading-none font-medium text-brand-dark mb-1">
+                    {clothes.length ? Math.round((clothes.filter(c => c.wear_count && c.wear_count > 0).length / clothes.length) * 100) : 0}%
                   </div>
-                  <div className="flex flex-wrap gap-1 mt-auto pt-2 border-t border-gray-50">
-                    {[item.pattern, item.fit, item.length, item.formality].map((tag, i) => 
-                      tag && tag !== 'unknown' ? (
-                        <span key={i} className="text-[10px] text-gray-500 bg-gray-50 px-1.5 py-0.5 rounded">
-                          {tag}
-                        </span>
-                      ) : null
-                    )}
+                  <div className="text-[11px] text-brand-dark/60 font-medium tracking-wide">Wardrobe Used</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Tabs Row */}
+            <div className="flex overflow-x-auto hide-scrollbar gap-8 border-b border-brand-dark/10">
+              {['All Items', 'Tops', 'Bottoms', 'Outerwear', 'Dresses', 'Shoes', 'Accessories'].map((tab, i) => (
+                <button 
+                  key={tab}
+                  className={`pb-4 text-[13px] font-medium whitespace-nowrap transition-colors relative ${
+                    i === 0 
+                      ? 'text-brand-dark' 
+                      : 'text-brand-dark/60 hover:text-brand-dark'
+                  }`}
+                >
+                  {tab}
+                  {i === 0 && (
+                    <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-dark"></span>
+                  )}
+                </button>
+              ))}
+            </div>
+
+            {/* Filter Row */}
+            <div className="flex flex-col md:flex-row justify-between gap-4 pt-2">
+              <div className="relative flex-1 max-w-[320px]">
+                <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-brand-dark/40" />
+                <input 
+                  type="text" 
+                  placeholder="Search your clothes..." 
+                  className="w-full bg-brand-card border border-brand-dark/5 rounded-xl py-3 pl-11 pr-4 text-[13px] text-brand-dark placeholder:text-brand-dark/40 focus:outline-none focus:ring-1 focus:ring-brand-dark/20 shadow-[0_2px_10px_rgba(0,0,0,0.02)] transition-shadow"
+                />
+              </div>
+              
+              <div className="flex items-center gap-3 overflow-x-auto hide-scrollbar">
+                {['Color', 'Season', 'Occasion', 'Sort by'].map((filter) => (
+                  <button key={filter} className="flex items-center gap-2 px-4 py-3 bg-brand-card border border-brand-dark/5 rounded-xl text-[13px] font-medium text-brand-dark hover:bg-brand-dark/5 shadow-[0_2px_10px_rgba(0,0,0,0.02)] transition-colors whitespace-nowrap">
+                    {filter} <ChevronDown className="w-4 h-4 text-brand-dark/40" />
+                  </button>
+                ))}
+                <div className="flex bg-brand-card border border-brand-dark/5 rounded-xl p-1 shadow-[0_2px_10px_rgba(0,0,0,0.02)]">
+                  <button className="p-2 bg-brand-dark text-brand-base rounded-[8px]"><LayoutGrid className="w-4 h-4" /></button>
+                  <button className="p-2 text-brand-dark/40 hover:text-brand-dark"><List className="w-4 h-4" /></button>
+                </div>
+              </div>
+            </div>
+
+            {/* Grid */}
+            {loading ? (
+              <div className="flex justify-center py-20">
+                <Loader2 className="animate-spin text-brand-dark w-8 h-8" />
+              </div>
+            ) : clothes.length === 0 ? (
+              <div className="text-center py-24 bg-brand-card rounded-[24px] border border-brand-dark/5">
+                <div className="w-16 h-16 bg-brand-base rounded-full flex items-center justify-center mx-auto mb-5 border border-brand-dark/5">
+                  <Shirt className="w-6 h-6 text-brand-dark/40" />
+                </div>
+                <h3 className="text-xl font-serif text-brand-dark mb-2">No clothes yet</h3>
+                <p className="text-brand-dark/60 text-sm mb-8">Upload some items to start building your smart closet.</p>
+                <button
+                  onClick={() => setIsUploadModalOpen(true)}
+                  className="inline-flex items-center gap-2 bg-brand-dark text-brand-base px-8 py-3.5 rounded-full hover:bg-brand-dark/90 transition-colors text-sm font-medium shadow-sm"
+                >
+                  <Plus size={16} /> Add First Item
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-10">
+                {clothes.map((item) => {
+                  const itemTitle = `${item.primary_color || ''} ${item.subtype || item.category}`.trim() || 'Clothing item';
+                  return (
+                    <div key={item.id} className="group flex flex-col">
+                      <div className="relative aspect-[4/5] bg-[#EAEAE8] rounded-[16px] overflow-hidden mb-4 transition-all duration-300 group-hover:shadow-[0_8px_30px_rgba(0,0,0,0.04)] cursor-pointer">
+                        {item.image_url ? (
+                          <Image 
+                            src={item.image_url} 
+                            alt={itemTitle} 
+                            fill 
+                            className="object-contain p-6 mix-blend-multiply transition-transform duration-500 group-hover:scale-105" 
+                            unoptimized 
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-brand-dark/40 text-xs font-medium">No Image</div>
+                        )}
+                        
+                        {/* Hover Actions */}
+                        <div className="absolute top-4 left-4">
+                          <button className="w-8 h-8 flex items-center justify-center bg-transparent text-brand-dark rounded-full hover:bg-brand-card hover:shadow-sm transition-all">
+                            <Heart className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <div className="absolute top-4 right-4 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button 
+                            onClick={(e) => { e.stopPropagation(); setSelectedItem(item); setIsEditModalOpen(true); }}
+                            className="w-8 h-8 flex items-center justify-center bg-transparent text-brand-dark rounded-full hover:bg-brand-card hover:shadow-sm transition-all"
+                          >
+                            <MoreVertical className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                      
+                      <div className="space-y-2 px-1">
+                        <h3 className="font-semibold text-[14px] text-brand-dark capitalize truncate">{itemTitle}</h3>
+                        <p className="text-[12px] text-brand-dark/60 font-medium capitalize">
+                          {item.category} • {item.formality || 'Casual'}
+                        </p>
+                        
+                        <div className="flex items-center gap-1.5 pt-1">
+                          {item.primary_color && (
+                            <div className="w-[14px] h-[14px] rounded-full border border-black/10 shadow-inner" style={{ backgroundColor: item.primary_color.toLowerCase() }}></div>
+                          )}
+                          <div className="w-[14px] h-[14px] rounded-full border border-black/10 shadow-inner bg-[#2C2C2C]"></div>
+                        </div>
+
+                        <div className="pt-2.5 text-[11px] text-brand-dark/50 font-medium space-y-0.5">
+                          <div><span className="text-brand-dark font-semibold">Worn {item.wear_count || 0} times</span></div>
+                          {item.last_worn && <div>Last worn {new Date(item.last_worn).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</div>}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            
+            {/* Pagination Mock */}
+            {!loading && clothes.length > 0 && (
+              <div className="flex flex-col sm:flex-row items-center justify-between border-t border-brand-dark/5 pt-8 mt-12 gap-4">
+                <div className="flex items-center gap-1">
+                  <button className="w-9 h-9 flex items-center justify-center rounded-full text-brand-dark/40 hover:text-brand-dark hover:bg-brand-dark/5 transition-colors">
+                    <ArrowRight className="w-4 h-4 rotate-180" />
+                  </button>
+                  <button className="w-9 h-9 flex items-center justify-center rounded-full bg-brand-dark text-brand-base font-medium text-[13px]">1</button>
+                  <button className="w-9 h-9 flex items-center justify-center rounded-full text-brand-dark/60 hover:bg-brand-dark/5 font-medium text-[13px] transition-colors">2</button>
+                  <button className="w-9 h-9 flex items-center justify-center rounded-full text-brand-dark/60 hover:bg-brand-dark/5 font-medium text-[13px] transition-colors">3</button>
+                  <button className="w-9 h-9 flex items-center justify-center rounded-full text-brand-dark/60 hover:bg-brand-dark/5 font-medium text-[13px] transition-colors">4</button>
+                  <button className="w-9 h-9 flex items-center justify-center rounded-full text-brand-dark/60 hover:bg-brand-dark/5 font-medium text-[13px] transition-colors">5</button>
+                  <button className="w-9 h-9 flex items-center justify-center rounded-full text-brand-dark/40 hover:text-brand-dark hover:bg-brand-dark/5 transition-colors">
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="text-[13px] font-medium text-brand-dark/60">
+                  Showing 1-{Math.min(12, clothes.length)} of {clothes.length} items
+                </div>
+              </div>
+            )}
+
+         </div>
+      </main>
+
+      {/* Upload Modal */}
+      {isUploadModalOpen && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 animate-fade-in" role="dialog" aria-modal="true" aria-labelledby="upload-modal-title">
+          <div className={`bg-brand-card rounded-[24px] shadow-xl w-[95%] sm:w-full ${uploadQueue.length > 0 ? 'max-w-2xl' : 'max-w-md'} p-6 relative transition-all duration-300`}>
+            <button 
+              onClick={handleCloseUploadModal} 
+              disabled={isProcessingQueue}
+              className="absolute top-5 right-5 text-brand-dark/50 hover:text-brand-dark p-2 rounded-full hover:bg-brand-dark/5 focus:outline-none transition-colors duration-200 cursor-pointer disabled:opacity-30"
+            >
+              <X size={20} />
+            </button>
+            
+            <h2 id="upload-modal-title" className="text-xl font-serif text-brand-dark mb-2">Add Closet Items</h2>
+            <p className="text-[13px] text-brand-dark/60 mb-6">
+              {uploadQueue.length > 0 
+                ? `${uploadQueue.length} item${uploadQueue.length > 1 ? 's' : ''} in queue` 
+                : 'Select one or multiple images of your clothes to tag them with AI.'}
+            </p>
+            
+            {uploadQueue.length === 0 ? (
+              <div className="border border-dashed border-brand-dark/20 rounded-[20px] p-12 flex flex-col items-center justify-center relative hover:bg-brand-dark/5 hover:border-brand-dark/30 transition duration-200 group">
+                <div className="w-12 h-12 bg-brand-base text-brand-dark rounded-full flex items-center justify-center mb-4 group-hover:scale-110 transition duration-200 shadow-sm border border-brand-dark/5">
+                  <Upload size={20} />
+                </div>
+                <p className="text-sm font-semibold text-brand-dark mb-1">Click to select files</p>
+                <p className="text-xs text-brand-dark/50">JPEG, PNG, WEBP (Max 5MB)</p>
+                <input 
+                  type="file" 
+                  ref={fileInputRef}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  accept="image/jpeg, image/png, image/webp"
+                  multiple
+                  onChange={handleFileSelection}
+                />
+              </div>
+            ) : (
+              <div className="space-y-6">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-h-[350px] overflow-y-auto pr-1">
+                  {uploadQueue.map((item) => (
+                    <div 
+                      key={item.id} 
+                      className="bg-brand-base rounded-2xl overflow-hidden relative group aspect-square flex flex-col border border-brand-dark/5"
+                    >
+                      <img src={item.previewUrl} alt="preview" className="w-full h-full object-cover" />
+                      
+                      {item.status === 'pending' && (
+                        <button
+                          onClick={() => removeQueueItem(item.id)}
+                          className="absolute top-2 right-2 p-1.5 bg-black/60 hover:bg-black/80 text-white rounded-full transition-all duration-200 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer backdrop-blur"
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
+
+                      {(item.status === 'uploading' || item.status === 'analyzing') && (
+                        <div className="absolute inset-0 bg-black/50 flex flex-col items-center justify-center p-3 text-center text-white backdrop-blur-sm">
+                          <Loader2 className="animate-spin text-white mb-2" size={20} />
+                          <span className="text-[10px] font-medium tracking-wide">
+                            {item.status === 'uploading' ? 'Uploading...' : 'AI Analyzing...'}
+                          </span>
+                        </div>
+                      )}
+
+                      {item.status === 'completed' && (
+                        <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center text-white animate-fade-in backdrop-blur-sm">
+                          <div className="w-8 h-8 rounded-full bg-[#5D6856] flex items-center justify-center shadow-lg">
+                            <Check size={16} className="text-white" />
+                          </div>
+                        </div>
+                      )}
+
+                      {item.status === 'failed' && (
+                        <div className="absolute inset-0 bg-red-900/60 flex flex-col items-center justify-center p-2 text-center text-white backdrop-blur-sm">
+                          <AlertCircle size={20} className="mb-1" />
+                          <span className="text-[10px] font-medium">{item.error || 'Failed'}</span>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  
+                  {!isProcessingQueue && (
+                    <div className="border border-dashed border-brand-dark/20 rounded-2xl hover:border-brand-dark/40 hover:bg-brand-dark/5 transition duration-200 flex flex-col items-center justify-center aspect-square relative cursor-pointer group">
+                      <Plus className="text-brand-dark/50 group-hover:text-brand-dark transition" size={24} />
+                      <span className="text-xs text-brand-dark/70 font-medium mt-2">Add More</span>
+                      <input 
+                        type="file" 
+                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                        accept="image/jpeg, image/png, image/webp"
+                        multiple
+                        onChange={handleFileSelection}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-brand-dark/5">
+                  <button
+                    onClick={clearQueue}
+                    disabled={isProcessingQueue}
+                    className="text-[13px] font-semibold text-brand-dark/60 hover:text-red-600 disabled:opacity-30 transition-colors cursor-pointer"
+                  >
+                    Clear Queue
+                  </button>
+                  
+                  <div className="flex gap-2 w-full sm:w-auto">
+                    <button
+                      onClick={handleCloseUploadModal}
+                      disabled={isProcessingQueue}
+                      className="flex-1 sm:flex-none px-5 py-2.5 text-[13px] font-semibold text-brand-dark hover:bg-brand-dark/5 rounded-full disabled:opacity-30 transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={processQueue}
+                      disabled={isProcessingQueue || !uploadQueue.some(i => i.status === 'pending' || i.status === 'failed')}
+                      className="flex-1 sm:flex-none px-6 py-2.5 bg-brand-dark hover:bg-brand-dark/90 disabled:bg-brand-dark/20 text-brand-base rounded-full text-[13px] font-semibold transition-colors flex items-center justify-center gap-2"
+                    >
+                      {isProcessingQueue ? (
+                        <><Loader2 className="animate-spin" size={14} /> Uploading...</>
+                      ) : (
+                        `Upload ${uploadQueue.filter(i => i.status === 'pending' || i.status === 'failed').length} Items`
+                      )}
+                    </button>
                   </div>
                 </div>
               </div>
-            ))}
+            )}
           </div>
-        )}
+        </div>
+      )}
 
-        {/* Upload Modal */}
-        {isUploadModalOpen && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 animate-fade-in">
-            <div className={`bg-white rounded-3xl shadow-xl w-[95%] sm:w-full ${uploadQueue.length > 0 ? 'max-w-2xl' : 'max-w-md md:max-w-lg'} p-5 sm:p-6 relative transition-all duration-300 border border-gray-100`}>
-              <button 
-                onClick={handleCloseUploadModal} 
-                disabled={isProcessingQueue}
-                className="absolute top-5 right-5 text-gray-400 hover:text-gray-600 disabled:opacity-30 disabled:cursor-not-allowed transition"
-              >
-                <X size={20} />
-              </button>
+      {/* Edit Tags Modal */}
+      {isEditModalOpen && selectedItem && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" role="dialog">
+          <div className="bg-brand-card rounded-[24px] shadow-xl w-full max-w-md p-6 relative max-h-[90vh] overflow-y-auto">
+            <button 
+              onClick={() => setIsEditModalOpen(false)} 
+              className="absolute top-5 right-5 text-brand-dark/50 hover:text-brand-dark p-2 rounded-full hover:bg-brand-dark/5 transition-colors"
+            >
+              <X size={20} />
+            </button>
+            <h2 className="text-xl font-serif text-brand-dark mb-6">Edit AI Tags</h2>
+            <form onSubmit={handleEditSubmit} className="space-y-4">
               
-              <h2 className="text-xl font-bold text-gray-900 mb-2">Add Closet Items</h2>
-              <p className="text-xs text-gray-500 mb-6">
-                {uploadQueue.length > 0 
-                  ? `${uploadQueue.length} item${uploadQueue.length > 1 ? 's' : ''} in queue` 
-                  : 'Select one or multiple images of your clothes to tag them with AI.'}
-              </p>
-              
-              {uploadQueue.length === 0 ? (
-                /* Drag & Drop Zone when empty */
-                <div className="border-2 border-dashed border-gray-200 rounded-2xl p-12 flex flex-col items-center justify-center relative hover:bg-gray-50/50 hover:border-purple-300 transition duration-200 group">
-                  <div className="w-12 h-12 bg-purple-50 text-purple-600 rounded-xl flex items-center justify-center mb-4 group-hover:scale-110 transition duration-200">
-                    <Upload size={24} />
-                  </div>
-                  <p className="text-sm font-semibold text-gray-700 mb-1">Click to select files</p>
-                  <p className="text-xs text-gray-400">JPEG, PNG, WEBP (Max 5MB per file)</p>
-                  <input 
-                    type="file" 
-                    ref={fileInputRef}
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                    accept="image/jpeg, image/png, image/webp"
-                    multiple
-                    onChange={handleFileSelection}
-                  />
-                </div>
-              ) : (
-                /* Queue List Grid */
-                <div className="space-y-6">
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-h-[350px] overflow-y-auto pr-1">
-                    {uploadQueue.map((item) => (
-                      <div 
-                        key={item.id} 
-                        className="bg-gray-50 rounded-2xl border border-gray-100 overflow-hidden relative group aspect-square flex flex-col shadow-sm"
-                      >
-                        <img 
-                          src={item.previewUrl} 
-                          alt="preview" 
-                          className="w-full h-full object-cover" 
-                        />
-                        
-                        {/* Overlay based on status */}
-                        {item.status === 'pending' && (
-                          <button
-                            onClick={() => removeQueueItem(item.id)}
-                            className="absolute top-2 right-2 p-1.5 bg-black/60 text-white rounded-full hover:bg-black/80 transition opacity-0 group-hover:opacity-100 cursor-pointer"
-                            title="Remove file"
-                          >
-                            <X size={14} />
-                          </button>
-                        )}
+              <div>
+                <label className="block text-[13px] font-semibold text-brand-dark mb-1.5">Category</label>
+                <select 
+                  name="category" 
+                  defaultValue={selectedItem.category} 
+                  className="w-full border border-brand-dark/10 rounded-xl p-3 text-[14px] text-brand-dark bg-brand-card focus:outline-none focus:ring-1 focus:ring-brand-dark/30"
+                >
+                  <option value="top">Top</option>
+                  <option value="bottom">Bottom</option>
+                  <option value="dress">Dress</option>
+                  <option value="outerwear">Outerwear</option>
+                  <option value="shoes">Shoes</option>
+                  <option value="accessories">Accessories</option>
+                  <option value="unknown">Unknown</option>
+                </select>
+              </div>
 
-                        {/* Status Overlays */}
-                        {(item.status === 'uploading' || item.status === 'analyzing') && (
-                          <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center p-3 text-center text-white">
-                            <Loader2 className="animate-spin text-purple-400 mb-2" size={24} />
-                            <span className="text-[10px] font-medium tracking-wide">
-                              {item.status === 'uploading' ? 'Uploading...' : 'AI Analyzing...'}
-                            </span>
-                          </div>
-                        )}
+              <div>
+                <label className="block text-[13px] font-semibold text-brand-dark mb-1.5">Subtype</label>
+                <input 
+                  type="text" 
+                  name="subtype" 
+                  defaultValue={selectedItem.subtype || ''} 
+                  className="w-full border border-brand-dark/10 rounded-xl p-3 text-[14px] text-brand-dark bg-brand-card focus:outline-none focus:ring-1 focus:ring-brand-dark/30" 
+                  placeholder="e.g. t-shirt, jeans" 
+                />
+              </div>
 
-                        {item.status === 'completed' && (
-                          <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center text-white animate-fade-in">
-                            <div className="w-8 h-8 rounded-full bg-green-500 flex items-center justify-center shadow-lg animate-scale-in">
-                              <Check size={18} className="text-white" />
-                            </div>
-                            <span className="text-[10px] font-semibold mt-1 bg-green-500/80 px-1.5 py-0.5 rounded">Success</span>
-                          </div>
-                        )}
+              <div>
+                <label className="block text-[13px] font-semibold text-brand-dark mb-1.5">Primary Color</label>
+                <input 
+                  type="text" 
+                  name="primary_color" 
+                  defaultValue={selectedItem.primary_color || ''} 
+                  className="w-full border border-brand-dark/10 rounded-xl p-3 text-[14px] text-brand-dark bg-brand-card focus:outline-none focus:ring-1 focus:ring-brand-dark/30" 
+                />
+              </div>
 
-                        {item.status === 'failed' && (
-                          <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center p-2 text-center text-white animate-fade-in group">
-                            <div className="w-8 h-8 rounded-full bg-red-500 flex items-center justify-center shadow-lg mb-1 animate-scale-in">
-                              <AlertCircle size={18} className="text-white" />
-                            </div>
-                            <span className="text-[10px] font-semibold bg-red-500/80 px-1.5 py-0.5 rounded">Failed</span>
-                            
-                            {/* Hover error detailed tooltip */}
-                            <div className="absolute bottom-0 left-0 right-0 bg-red-900/95 text-[9px] p-1.5 max-h-[50%] overflow-y-auto leading-normal scale-0 group-hover:scale-100 transition-transform origin-bottom duration-150">
-                              {item.error || 'Upload failed'}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                    
-                    {/* Add More card inside grid */}
-                    {!isProcessingQueue && (
-                      <div className="border-2 border-dashed border-gray-200 rounded-2xl hover:border-purple-300 hover:bg-gray-50/50 transition duration-200 flex flex-col items-center justify-center aspect-square relative cursor-pointer group">
-                        <Plus className="text-gray-400 group-hover:text-purple-600 transition" size={24} />
-                        <span className="text-xs text-gray-500 font-medium mt-1">Add More</span>
-                        <input 
-                          type="file" 
-                          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                          accept="image/jpeg, image/png, image/webp"
-                          multiple
-                          onChange={handleFileSelection}
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Actions footer */}
-                  <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-gray-100">
-                    <button
-                      onClick={clearQueue}
-                      disabled={isProcessingQueue}
-                      className="w-full sm:w-auto px-4 py-2.5 sm:py-2 text-base sm:text-sm font-semibold text-gray-500 hover:text-red-600 disabled:opacity-30 disabled:cursor-not-allowed hover:bg-red-50 sm:hover:bg-transparent rounded-xl transition cursor-pointer"
-                    >
-                      Clear Queue
-                    </button>
-                    
-                    <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto justify-end">
-                      <button
-                        onClick={handleCloseUploadModal}
-                        disabled={isProcessingQueue}
-                        className="px-4 py-2.5 sm:py-2 text-base sm:text-sm font-semibold text-gray-600 hover:bg-gray-50 rounded-xl disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                      
-                      <button
-                        onClick={processQueue}
-                        disabled={isProcessingQueue || !uploadQueue.some(i => i.status === 'pending' || i.status === 'failed')}
-                        className="w-full sm:w-auto px-5 py-3 sm:py-2.5 bg-black hover:bg-gray-800 disabled:bg-gray-100 text-white disabled:text-gray-400 rounded-xl text-base sm:text-sm font-semibold transition flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-gray-200 disabled:shadow-none"
-                      >
-                        {isProcessingQueue ? (
-                          <>
-                            <Loader2 className="animate-spin" size={16} />
-                            Uploading...
-                          </>
-                        ) : (
-                          `Upload ${uploadQueue.filter(i => i.status === 'pending' || i.status === 'failed').length} Item${uploadQueue.filter(i => i.status === 'pending' || i.status === 'failed').length !== 1 ? 's' : ''}`
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Edit Tags Modal */}
-        {isEditModalOpen && selectedItem && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-            <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6 relative max-h-[90vh] overflow-y-auto">
-              <button onClick={() => setIsEditModalOpen(false)} className="absolute top-4 right-4 text-gray-400 hover:text-gray-600">
-                <X size={20} />
-              </button>
-              <h2 className="text-xl font-semibold mb-6">Edit AI Tags</h2>
-              <form onSubmit={handleEditSubmit} className="space-y-4">
-                
+              <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Category</label>
-                  <select name="category" defaultValue={selectedItem.category} className="w-full border border-gray-300 rounded-md p-2 text-gray-900">
-                    <option value="top">Top</option>
-                    <option value="bottom">Bottom</option>
-                    <option value="dress">Dress</option>
-                    <option value="outerwear">Outerwear</option>
-                    <option value="shoes">Shoes</option>
-                    <option value="accessories">Accessories</option>
-                    <option value="unknown">Unknown</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Subtype</label>
-                  <input type="text" name="subtype" defaultValue={selectedItem.subtype || ''} className="w-full border border-gray-300 rounded-md p-2 text-gray-900" placeholder="e.g. t-shirt, jeans" />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Primary Color</label>
-                  <input type="text" name="primary_color" defaultValue={selectedItem.primary_color || ''} className="w-full border border-gray-300 rounded-md p-2 text-gray-900" placeholder="e.g. Red, #FF0000" />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Pattern</label>
-                  <select name="pattern" defaultValue={selectedItem.pattern || 'unknown'} className="w-full border border-gray-300 rounded-md p-2 text-gray-900">
+                  <label className="block text-[13px] font-semibold text-brand-dark mb-1.5">Pattern</label>
+                  <select 
+                    name="pattern" 
+                    defaultValue={selectedItem.pattern || 'unknown'} 
+                    className="w-full border border-brand-dark/10 rounded-xl p-3 text-[14px] text-brand-dark bg-brand-card focus:outline-none focus:ring-1 focus:ring-brand-dark/30"
+                  >
                     <option value="solid">Solid</option>
                     <option value="striped">Striped</option>
-                    <option value="plaid">Plaid</option>
                     <option value="floral">Floral</option>
-                    <option value="graphic">Graphic</option>
-                    <option value="polka dot">Polka Dot</option>
-                    <option value="animal print">Animal Print</option>
-                    <option value="abstract">Abstract</option>
                     <option value="unknown">Unknown</option>
                   </select>
                 </div>
-
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Fit</label>
-                  <select name="fit" defaultValue={selectedItem.fit || 'unknown'} className="w-full border border-gray-300 rounded-md p-2 text-gray-900">
-                    <option value="tight">Tight</option>
-                    <option value="regular">Regular</option>
-                    <option value="loose">Loose</option>
-                    <option value="oversized">Oversized</option>
-                    <option value="unknown">Unknown</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Length</label>
-                  <select name="length" defaultValue={selectedItem.length || 'unknown'} className="w-full border border-gray-300 rounded-md p-2 text-gray-900">
-                    <option value="cropped">Cropped</option>
-                    <option value="short">Short</option>
-                    <option value="regular">Regular</option>
-                    <option value="long">Long</option>
-                    <option value="maxi">Maxi</option>
-                    <option value="midi">Midi</option>
-                    <option value="unknown">Unknown</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Formality</label>
-                  <select name="formality" defaultValue={selectedItem.formality || 'unknown'} className="w-full border border-gray-300 rounded-md p-2 text-gray-900">
+                  <label className="block text-[13px] font-semibold text-brand-dark mb-1.5">Formality</label>
+                  <select 
+                    name="formality" 
+                    defaultValue={selectedItem.formality || 'unknown'} 
+                    className="w-full border border-brand-dark/10 rounded-xl p-3 text-[14px] text-brand-dark bg-brand-card focus:outline-none focus:ring-1 focus:ring-brand-dark/30"
+                  >
                     <option value="casual">Casual</option>
-                    <option value="smart-casual">Smart-Casual</option>
-                    <option value="business">Business</option>
                     <option value="formal">Formal</option>
-                    <option value="activewear">Activewear</option>
-                    <option value="lounge">Lounge</option>
                     <option value="unknown">Unknown</option>
                   </select>
                 </div>
+              </div>
 
-                <div className="flex justify-end gap-3 pt-4 border-t border-gray-100">
-                  <button type="button" onClick={() => setIsEditModalOpen(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-50 rounded-lg">Cancel</button>
-                  <button type="submit" className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700">Save Changes</button>
+              <div className="flex justify-between items-center pt-4 border-t border-brand-dark/5 mt-6">
+                <button 
+                  type="button" 
+                  onClick={() => handleDelete(selectedItem.id)}
+                  className="px-4 py-2 text-[13px] font-semibold text-red-600 hover:bg-red-50 rounded-full transition-colors"
+                >
+                  Delete Item
+                </button>
+                <div className="flex gap-2">
+                  <button 
+                    type="button" 
+                    onClick={() => setIsEditModalOpen(false)} 
+                    className="px-5 py-2.5 text-[13px] font-semibold text-brand-dark hover:bg-brand-dark/5 rounded-full transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button 
+                    type="submit" 
+                    className="px-6 py-2.5 bg-brand-dark text-brand-base rounded-full hover:bg-brand-dark/90 text-[13px] font-semibold transition-all shadow-sm"
+                  >
+                    Save
+                  </button>
                 </div>
-              </form>
-            </div>
+              </div>
+            </form>
           </div>
-        )}
+        </div>
+      )}
 
-      </div>
     </div>
   );
 }

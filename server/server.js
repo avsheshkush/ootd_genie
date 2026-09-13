@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import clothesRoutes from './routes/clothesRoutes.js';
 import outfitRoutes from './routes/outfitRoutes.js';
 import weatherRoutes from './routes/weatherRoutes.js';
+import analyticsRoutes from './routes/analyticsRoutes.js';
 
 
 dotenv.config();
@@ -23,6 +24,8 @@ app.use(express.json());
 app.use('/api/clothes', clothesRoutes);
 app.use('/api/outfits', outfitRoutes);
 app.use('/api/weather', weatherRoutes);
+app.use('/api/analytics', analyticsRoutes);
+
 
 
 app.get('/health', (req, res) => {

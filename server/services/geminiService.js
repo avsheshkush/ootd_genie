@@ -1,35 +1,49 @@
-import { GoogleGenAI, Type } from '@google/genai';
+import { Type } from '@google/genai';
+import { executeWithFallback } from './aiManager.js';
 import dotenv from 'dotenv';
 dotenv.config();
-
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-
 const responseSchema = {
   type: Type.OBJECT,
   properties: {
-    selected_candidate_index: {
-      type: Type.INTEGER,
-      description: "The candidate_id of the best outfit",
-    },
-    styling_rationale: {
-      type: Type.STRING,
-      description: "An engaging 2-3 sentence styling rationale explaining why this outfit is perfect for the weather and occasion",
+    selections: {
+      type: Type.ARRAY,
+      description: "An array of the top 3 most aesthetically cohesive candidates.",
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          selected_candidate_index: {
+            type: Type.INTEGER,
+            description: "The candidate_index of the chosen outfit from the provided array",
+          },
+          styling_rationale: {
+            type: Type.STRING,
+            description: "An engaging 2-3 sentence styling rationale explaining why this outfit is perfect for the weather and occasion",
+          }
+        },
+        required: ["selected_candidate_index", "styling_rationale"]
+      }
     }
   },
-  required: ["selected_candidate_index", "styling_rationale"],
+  required: ["selections"],
 };
 
-export const selectBestOutfit = async (candidates, weather, occasion, timeOfDay) => {
+export const selectBestOutfits = async (candidates, weather, occasion, timeOfDay) => {
   const fallbackResponse = {
-    selected_candidate_index: 0,
-    styling_rationale: "A well-balanced outfit optimized for the current temperature and occasion."
+    selections: [
+      {
+        selected_candidate_index: 0,
+        styling_rationale: "A well-balanced outfit optimized for the current temperature and occasion."
+      }
+    ]
   };
 
   try {
     const prompt = `
-You are an expert AI fashion stylist. Choose the single most aesthetically cohesive candidate from the provided array. 
-Return ONLY JSON with the chosen candidate index and an engaging 2-3 sentence styling rationale.
+You are an expert AI fashion stylist. Choose the top 3 most aesthetically cohesive candidates from the provided array.
+If there are fewer than 3 candidates, just choose all of them in order of best aesthetic cohesion.
+Return ONLY JSON with the chosen candidate indices and an engaging 2-3 sentence styling rationale for each.
 
+Location: ${weather.city || 'Current location'}
 Weather: ${weather.temperature}°C, ${weather.description}
 Occasion: ${occasion}
 Time of Day: ${timeOfDay}
@@ -42,30 +56,39 @@ ${JSON.stringify(candidates.map(c => ({
 })), null, 2)}
 `;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-3.6-flash',
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: prompt }],
+    const response = await executeWithFallback(async (aiClient) => {
+      return await aiClient.models.generateContent({
+        model: process.env.GEMINI_STYLIST_MODEL || 'gemini-2.5-flash',
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: prompt }],
+          },
+        ],
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: responseSchema,
         },
-      ],
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: responseSchema,
-      },
+      });
     });
 
     const result = JSON.parse(response.text);
     
     // Strict Index Validation & Fallback
-    if (
-      typeof result.selected_candidate_index !== 'number' || 
-      result.selected_candidate_index < 0 || 
-      result.selected_candidate_index >= candidates.length
-    ) {
-      console.warn('Gemini returned an out-of-bounds index, falling back to 0.');
+    if (!result.selections || !Array.isArray(result.selections) || result.selections.length === 0) {
+      console.warn('Gemini returned an invalid selections array, falling back.');
       return fallbackResponse;
+    }
+
+    // Ensure all indices are within bounds
+    result.selections = result.selections.filter(sel => 
+      typeof sel.selected_candidate_index === 'number' &&
+      sel.selected_candidate_index >= 0 &&
+      sel.selected_candidate_index < candidates.length
+    );
+
+    if (result.selections.length === 0) {
+       return fallbackResponse;
     }
     
     return result;

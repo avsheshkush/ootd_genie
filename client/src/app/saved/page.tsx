@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { getSavedOutfits, toggleFavorite, deleteOutfit } from '@/lib/api';
+import { getSavedOutfits, toggleFavorite, deleteOutfit, logWear } from '@/lib/api';
 import { Heart, Trash2, Loader2, Sparkles, Navigation } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -9,6 +9,7 @@ import Link from 'next/link';
 export default function SavedGallery() {
   const [outfits, setOutfits] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [markingId, setMarkingId] = useState<string | null>(null);
 
   useEffect(() => {
     loadOutfits();
@@ -52,6 +53,29 @@ export default function SavedGallery() {
     }
   };
 
+  const handleMarkAsWorn = async (outfitId: string, items: any[]) => {
+    if (markingId) return;
+    setMarkingId(outfitId);
+    
+    try {
+      const itemIds = items.map(i => i.id);
+      await logWear(itemIds);
+      // Optimistic UI: Add a worn flag to the outfit locally
+      setOutfits(prev => prev.map(o => o.id === outfitId ? { ...o, _markedWorn: true } : o));
+    } catch (err: any) {
+      console.error(err);
+      let msg = 'Failed to mark outfit as worn';
+      const apiError = err.response?.data?.error;
+      if (apiError) {
+        if (typeof apiError === 'string') msg = apiError;
+        else if (typeof apiError === 'object' && apiError.message) msg = apiError.message;
+      }
+      alert(msg);
+    } finally {
+      setMarkingId(null);
+    }
+  };
+
   if (loading) {
     return <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-purple-500" /></div>;
   }
@@ -74,17 +98,17 @@ export default function SavedGallery() {
           </div>
           <h3 className="text-xl font-medium text-gray-900">Your gallery is empty</h3>
           <p className="text-gray-500">Generate and save some outfits to see them here.</p>
-          <Link href="/studio" className="inline-block mt-4 px-6 py-3 bg-black text-white font-medium rounded-xl hover:bg-gray-800 transition-colors">
+          <Link href="/studio" className="inline-block mt-4 px-6 py-3 bg-black text-brand-base font-medium rounded-xl hover:bg-gray-800 transition-colors">
             Create an Outfit
           </Link>
         </div>
       ) : (
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 md:gap-8">
           {outfits.map((outfit) => (
-            <div key={outfit.id} className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden flex flex-col group transition-all hover:shadow-md">
+            <div key={outfit.id} className="bg-brand-card rounded-2xl shadow-sm border border-gray-100 overflow-hidden flex flex-col group transition-all hover:shadow-md">
               <div className="grid grid-cols-2 gap-1 p-1 bg-gray-100 h-40 sm:h-56 md:h-64">
                 {outfit.items.slice(0, 4).map((item: any, idx: number) => (
-                  <div key={item.id} className="relative w-full h-full bg-white rounded-sm overflow-hidden">
+                  <div key={item.id} className="relative w-full h-full bg-brand-card rounded-sm overflow-hidden">
                     {item.image_url ? (
                       <Image src={item.image_url} alt="Item" fill className="object-cover" unoptimized />
                     ) : null}
@@ -110,6 +134,21 @@ export default function SavedGallery() {
                   <span className="text-xs text-gray-400 font-medium">
                     {new Date(outfit.created_at).toLocaleDateString()}
                   </span>
+                  
+                  {outfit._markedWorn ? (
+                    <span className="text-xs font-semibold text-green-600 bg-green-50 px-2 py-1 rounded-md flex items-center gap-1">
+                      Worn ✓
+                    </span>
+                  ) : (
+                    <button 
+                      onClick={() => handleMarkAsWorn(outfit.id, outfit.items)}
+                      disabled={markingId === outfit.id}
+                      className="text-xs font-medium text-gray-600 bg-gray-50 hover:bg-gray-100 px-3 py-1.5 rounded-md transition-colors disabled:opacity-50"
+                    >
+                      {markingId === outfit.id ? 'Saving...' : 'Mark as Worn'}
+                    </button>
+                  )}
+
                   <div className="flex items-center gap-2">
                     <button 
                       onClick={() => handleFavorite(outfit.id, outfit.is_favorite)}

@@ -2,7 +2,7 @@ import { supabaseAdmin } from '../config/supabase.js';
 import { GenerateOutfitSchema } from '../schemas/outfitSchema.js';
 import { getWeatherData } from '../services/weatherService.js';
 import { generateCandidates } from '../services/outfitService.js';
-import { selectBestOutfit } from '../services/geminiService.js';
+import { selectBestOutfits } from '../services/geminiService.js';
 
 export const generateOutfit = async (req, res) => {
   try {
@@ -12,6 +12,10 @@ export const generateOutfit = async (req, res) => {
     // 2. Fetch Weather
     let weather = await getWeatherData(input.latitude, input.longitude);
     
+    if (input.city && (!weather.city || weather.city === 'Local Area')) {
+      weather.city = input.city;
+    }
+
     // Override if manual climate is provided
     if (input.manual_climate) {
       weather.classification = input.manual_climate;
@@ -19,6 +23,9 @@ export const generateOutfit = async (req, res) => {
       const tempMap = { hot: 30, warm: 25, mild: 20, cold: 10, very_cold: 0 };
       weather.temperature = tempMap[input.manual_climate];
       weather.description = `Manual override (${input.manual_climate})`;
+      if (input.city) {
+        weather.city = input.city;
+      }
     }
     
     // 3. Fetch Inventory
@@ -51,34 +58,41 @@ export const generateOutfit = async (req, res) => {
     }
     
     // 5. Gemini Selection
-    const geminiSelection = await selectBestOutfit(topCandidates, weather, input.occasion, input.time_of_day);
+    const geminiSelection = await selectBestOutfits(topCandidates, weather, input.occasion, input.time_of_day);
     
     // 6. Verification and Signed URLs
-    // Fallback securely managed by Gemini Service returning a valid index or 0
-    const winningCandidate = topCandidates[geminiSelection.selected_candidate_index] || topCandidates[0];
-    
-    // Attach signed URLs (reusing phase 2 logic)
-    const itemsWithUrls = await Promise.all(winningCandidate.items.map(async (item) => {
-      const { data: urlData, error: urlError } = await supabaseAdmin.storage
-        .from('private-wardrobe')
-        .createSignedUrl(item.storage_path, 3600);
+    // We map over each selected candidate up to a maximum of 3
+    const finalOutfits = await Promise.all(geminiSelection.selections.slice(0, 3).map(async (sel) => {
+      const candidate = topCandidates[sel.selected_candidate_index] || topCandidates[0];
+      
+      const itemsWithUrls = await Promise.all(candidate.items.map(async (item) => {
+        const { data: urlData, error: urlError } = await supabaseAdmin.storage
+          .from('private-wardrobe')
+          .createSignedUrl(item.storage_path, 3600);
+  
+        return {
+          ...item,
+          image_url: urlError ? null : urlData.signedUrl
+        };
+      }));
+
+      // A mock outfit ID just so the frontend can key it uniquely before saving
+      const tempId = Math.random().toString(36).substr(2, 9);
 
       return {
-        ...item,
-        image_url: urlError ? null : urlData.signedUrl
+        id: tempId,
+        items: itemsWithUrls,
+        styling_rationale: sel.styling_rationale,
+        score: candidate.score,
+        weather_context: weather,
+        occasion: input.occasion
       };
     }));
     
     // Return structured JSON
     res.status(200).json({
       success: true,
-      outfit: {
-        items: itemsWithUrls,
-        styling_rationale: geminiSelection.styling_rationale,
-        score: winningCandidate.score,
-        weather_context: weather,
-        occasion: input.occasion
-      }
+      outfits: finalOutfits
     });
 
   } catch (error) {

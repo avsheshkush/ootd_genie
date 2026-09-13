@@ -11,4 +11,6 @@ export interface ClothingItem {
   length: string | null;
   formality: string | null;
   created_at: string;
+  wear_count?: number;
+  last_worn?: string;
 }

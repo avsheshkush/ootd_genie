@@ -1,203 +1,504 @@
-# OOTD Genie Phase 1 Implementation Breakdown
+# OOTD Genie Comprehensive Implementation Breakdown
+
+---
+
+# Phase 1: Foundation, Infrastructure & Authentication
 
 ## 1. Directory Structure Overview
 The project is split into a monorepo-style setup containing two completely decoupled applications:
-- `client/`: The frontend application powered by Next.js (App Router), React, and TailwindCSS.
-- `server/`: The backend REST API powered by Node.js and Express.
+- `client/`: The frontend web application powered by Next.js 15 (App Router), React, TypeScript, and TailwindCSS.
+- `server/`: The backend REST API powered by Node.js, Express, and ES6 Modules (`"type": "module"`).
 
-This structure allows the frontend and backend to scale and deploy independently, while interacting purely via HTTP requests.
+This architecture allows the frontend and backend to scale, develop, and deploy independently, interacting purely over HTTP/REST requests.
 
 ---
 
 ## 2. Server (Backend) Files Explained
 
 ### `server/package.json`
-- **Purpose**: Defines the Node.js project, its scripts (`dev` for nodemon, `start` for production), and dependencies.
-- **Key Detail**: It includes `"type": "module"`, meaning we are using modern ES6 `import/export` syntax instead of traditional CommonJS (`require()`).
+- **Purpose**: Defines the backend Node.js environment, project metadata, scripts, and runtime dependencies.
+- **Key Details**: 
+  - Includes `"type": "module"` enabling native ES6 `import`/`export` syntax rather than CommonJS `require()`.
+  - Scripts: `"dev": "nodemon server.js"` for auto-reloading development and `"start": "node server.js"` for production.
+  - Core dependencies: `express`, `cors`, `dotenv`, `@supabase/supabase-js`, `@google/genai`, `multer`, `zod`, and `uuid`.
 
 ### `server/.env.example`
-- **Purpose**: A template for required environment variables. It prevents secret keys from being checked into version control. Developers copy this to `.env` and fill in the values to run the backend locally.
+- **Purpose**: Configuration template documenting all required environment variables without committing secrets to git.
+- **Variables**:
+  - `PORT`: Port on which the Express server listens (default: 5000).
+  - `FRONTEND_URL`: Allowed origin for CORS (default: `http://localhost:3000`).
+  - `SUPABASE_URL`: The project URL for Supabase backend services.
+  - `SUPABASE_ANON_KEY`: Public anonymous key for client-tier operations.
+  - `SUPABASE_SERVICE_ROLE_KEY`: Privileged key that bypasses Postgres RLS for admin operations.
+  - `GEMINI_API_KEY`: API key for Google Gemini GenAI services.
 
 ### `server/server.js`
-- **Purpose**: The entry point for the Express backend.
+- **Purpose**: The main server entry point initializing Express, global middleware, route mounts, and error handling.
 - **Responsibilities**:
-  - Sets up global middleware (`cors` to allow the Next.js frontend to talk to it, `express.json()` to parse incoming JSON bodies).
-  - Configures a `/health` endpoint to verify the server is running.
-  - Implements a global error handler that safely catches unhandled errors and returns a 500 status code (and hides stack traces in production).
+  - Configures `cors` to allow requests with credentials from `FRONTEND_URL`.
+  - Mounts `express.json()` to parse incoming JSON request payloads.
+  - Mounts route handlers:
+    - `/api/clothes` -> `clothesRoutes`
+    - `/api/outfits` -> `outfitRoutes`
+    - `/api/weather` -> `weatherRoutes`
+  - Provides a `/health` endpoint returning server status and an ISO timestamp.
+  - Implements a global error-handling middleware that logs stack traces and returns structured 500 responses (hiding internal stack traces in production).
 
 ### `server/config/supabase.js`
-- **Purpose**: Initializes and exports the Supabase database clients used by the backend to interact with PostgreSQL.
-- **How it works**: 
-  - `supabase` (Standard Client): Initialized with the `SUPABASE_ANON_KEY`. This acts as a public client with restricted permissions. 
-  - `supabaseAdmin` (Admin Client): Initialized with the `SUPABASE_SERVICE_ROLE_KEY`. This bypasses Row Level Security (RLS). It exists for privileged backend operations (like background cron jobs or webhooks) where standard user permissions shouldn't apply.
+- **Purpose**: Instantiates and exports two Supabase database client instances.
+- **How it works**:
+  - `supabase` (Standard Client): Initialized with `SUPABASE_ANON_KEY`. Subject to Row Level Security.
+  - `supabaseAdmin` (Admin Client): Initialized with `SUPABASE_SERVICE_ROLE_KEY`. Bypasses Row Level Security (RLS). Used by the backend to perform server-side verified operations, storage file management, and multi-table transactions.
 
 ### `server/middleware/requireAuth.js`
-- **Purpose**: Secures our API routes by ensuring only authenticated users can access them.
-- **How authentication flows from Next.js to Express**:
-  1. The user logs into the Next.js frontend via Supabase Auth.
-  2. The Next.js frontend receives a JWT (JSON Web Token) from Supabase.
-  3. When Next.js makes an API request to the Express backend (via `axios` or `fetch`), it attaches this JWT in the `Authorization: Bearer <token>` header.
-  4. The Express `requireAuth.js` middleware intercepts the request, extracts the token, and verifies it using `supabase.auth.getUser(token)`.
-  5. If valid, it attaches the `user` object to the Express `req` object and calls `next()`, allowing the route handler to proceed securely.
+- **Purpose**: Secures API routes by validating user authentication tokens.
+- **Authentication Flow**:
+  1. The user signs in on the Next.js frontend via Supabase Auth.
+  2. Next.js receives a session JSON Web Token (JWT) from Supabase.
+  3. Every client API request attaches the JWT to the `Authorization: Bearer <token>` header.
+  4. The `requireAuth` middleware extracts the bearer token and invokes `supabase.auth.getUser(token)`.
+  5. If valid, the user object is attached to `req.user` and execution passes to the controller via `next()`. If missing or invalid, it halts with a 401 Unauthorized response.
 
 ### `server/db/schema.sql`
-- **Purpose**: Contains the raw PostgreSQL commands to create the database architecture.
-- **How RLS protects user data**:
-  Row Level Security (RLS) is a PostgreSQL feature that restricts which rows a database user can read/write.
-  - We enable RLS on all tables (`clothes`, `outfits`, `outfit_items`).
-  - We wrote policies like `USING (auth.uid() = user_id)`.
-  - When the backend or frontend queries the database on behalf of a user, Supabase injects the user's ID into the database transaction session (as `auth.uid()`).
-  - PostgreSQL automatically enforces the policy at the database level, ensuring a user can *never* fetch, update, or delete clothes/outfits belonging to another user, even if the backend code contains a bug.
+- **Purpose**: Defines the initial PostgreSQL relational schema, constraints, and Row Level Security policies.
+- **Database Tables**:
+  - `clothes`: Stores clothing items (`id`, `user_id` referencing `auth.users`, `storage_path`, `category`, `subtype`, `primary_color`, `pattern`, `fit`, `length`, `formality`, `created_at`).
+  - `outfits`: Stores generated outfits (`id`, `user_id` referencing `auth.users`, `occasion`, `styling_rationale`, `created_at`).
+  - `outfit_items`: Junction table mapping many-to-many relationships between `outfits` and `clothes` (`outfit_id`, `clothing_item_id`).
+- **Row Level Security (RLS)**:
+  - Enabled on all three tables (`ALTER TABLE ... ENABLE ROW LEVEL SECURITY`).
+  - Strict policies enforce `auth.uid() = user_id` on `clothes` and `outfits` for `SELECT`, `INSERT`, `UPDATE`, and `DELETE`.
+  - On `outfit_items`, junction policies verify ownership via an `EXISTS` subquery checking `outfits.user_id = auth.uid()`. Even if backend logic had bugs, the database engine prohibits cross-user data leakage.
+
+### Supabase Storage Bucket Architecture (`private-wardrobe`)
+- **Purpose**: Securely stores uploaded clothing images.
+- **Design Details**:
+  - Configured as a **private** bucket to prevent unauthenticated access.
+  - Files are partitioned by user ID: `<user_id>/<uuid>.<extension>`.
+  - Images are never served via public static URLs; the backend generates short-lived (1-hour) **Signed URLs** via `createSignedUrl` when returning clothing or outfit data to the client.
 
 ---
 
-## 3. Client (Frontend) Files Explained
+## 3. Client (Frontend) Foundation & Navigation Files
 
-### `client/` (Next.js Application)
-- **Purpose**: The user interface. It was scaffolded using the latest Next.js 15 App Router (`app/` directory).
-- **Dependencies**: 
-  - `@supabase/supabase-js` is used here to handle user login, sign-up, and session management directly on the client.
-  - `axios` is installed to make clean, configured HTTP requests to the Express backend (`http://localhost:5000`).
-  - `lucide-react` is ready to supply modern SVG icons for the UI.
+### `client/package.json`
+- **Purpose**: Defines dependencies and scripts for the Next.js App Router frontend.
+- **Key Dependencies**: Next.js 15, React 19, `@supabase/supabase-js`, `axios`, `lucide-react`, and `tailwindcss`.
 
 ### `client/.env.local.example`
-- **Purpose**: The environment variable template for the Next.js app.
-- **Key Detail**: Variables prefixed with `NEXT_PUBLIC_` are safely exposed to the browser. Next.js uses these to know where your Supabase project is and where your Express API lives (`NEXT_PUBLIC_API_URL`).
+- **Purpose**: Environment template for client-side configuration.
+- **Variables**:
+  - `NEXT_PUBLIC_SUPABASE_URL`: Supabase project URL accessible in the browser.
+  - `NEXT_PUBLIC_SUPABASE_ANON_KEY`: Supabase anonymous public key.
+  - `NEXT_PUBLIC_API_URL`: URL to the Express backend (default: `http://localhost:5000/api`).
+
+### `client/src/app/layout.tsx`
+- **Purpose**: Root layout component wrapping every page in the application.
+- **Responsibilities**:
+  - Injects Google Geist Sans and Geist Mono typography variables.
+  - Loads global styling (`globals.css`).
+  - Declares HTML metadata (`title: "OOTD Genie"`, `description`).
+  - Embeds the global `Navbar` component so navigation remains persistent across route changes.
+
+### `client/src/components/Navbar.tsx`
+- **Purpose**: The global top navigation header.
+- **How it works**:
+  - Actively listens to Supabase auth state changes using `supabase.auth.onAuthStateChange` and `getSession()`.
+  - When logged in, displays user initial avatar, user email tooltip, and a "Sign Out" button.
+  - When logged out, displays an "Account / Sign In" button linking to `/auth`.
+  - Highlights active routes (`/wardrobe`, `/studio`, `/saved`) with distinct brand styling.
+  - Includes a fully responsive mobile hamburger menu and drawer for smaller screens.
+
+### `client/src/app/page.tsx`
+- **Purpose**: The main marketing and landing page.
+- **Features**:
+  - Modern hero section with gradient typography ("Your AI-Powered Personal Stylist").
+  - Quick action CTA buttons routing users to `/wardrobe` (Digital Closet) or `/studio` (Styling Studio).
+  - Three visual feature showcase cards highlighting:
+    1. Weather-Aware recommendations.
+    2. Gemini Vision AI auto-tagging.
+    3. Smart heuristic scoring engine.
+
+### `client/src/app/auth/page.tsx`
+- **Purpose**: Unified authentication interface for user registration and sign-in.
+- **Features**:
+  - Toggle between "Sign In" and "Sign Up" modes.
+  - Direct integration with Supabase Auth (`supabase.auth.signInWithPassword` and `supabase.auth.signUp`).
+  - Displays user-friendly feedback banners: error alerts on bad credentials and success notices when email verification is dispatched.
+  - Automatically redirects authenticated users directly to their `/wardrobe`.
+
+### `start.bat`
+- **Purpose**: Windows one-click launcher script.
+- **How it works**:
+  - Concurrently opens two dedicated command windows:
+    1. Express backend running `npm run dev` on `http://localhost:5000`.
+    2. Next.js frontend running `npm run dev` on `http://localhost:3000`.
+  - Simplifies local development without needing manual terminal splitting.
 
 ---
 
-# OOTD Genie Phase 2 Implementation Breakdown
+# Phase 2: Wardrobe Ingestion, Vision AI & Tag Management
 
 ## 1. Backend Ingestion & Services
 
 ### `server/middleware/upload.js`
-- **Purpose**: Handles incoming file uploads using the `multer` library.
-- **Why it exists**: When the frontend uploads an image, it sends a `multipart/form-data` request. Express cannot natively parse this. Multer acts as a bridge.
-- **Details**: It uses `memoryStorage()`, meaning the image buffer stays in RAM rather than being saved to disk. It enforces a strict 5MB size limit and a file filter allowing only JPEG, PNG, and WEBP formats to protect against malicious uploads.
+- **Purpose**: Intercepts multipart/form-data image uploads using `multer`.
+- **How it works**:
+  - Utilizes `multer.memoryStorage()`, keeping incoming file buffers in RAM rather than writing temporary files to disk.
+  - Restricts file sizes to a maximum of 5MB.
+  - Enforces a file filter restricting uploads to `image/jpeg`, `image/png`, and `image/webp`.
 
 ### `server/schemas/clothesSchema.js`
-- **Purpose**: Defines the data validation schema for clothing items using `zod`.
-- **Why it exists**: Our PostgreSQL database uses generic `TEXT` fields for attributes (category, color, fit, etc.). To prevent garbage data (e.g., someone passing "category: rocket_ship"), Zod strictly enforces the exact Enums that are allowed to enter the database.
+- **Purpose**: Defines data validation schemas for clothing attributes using `zod`.
+- **Why it exists**: PostgreSQL uses open text columns for attribute flexibility, but application integrity requires strict validation.
+- **Schema Details**:
+  - Validates `category` enum: `top`, `bottom`, `dress`, `outerwear`, `shoes`, `accessories`, `unknown`.
+  - Validates `pattern` enum: `solid`, `striped`, `plaid`, `floral`, `graphic`, `polka dot`, `animal print`, `abstract`, `unknown`.
+  - Validates `fit` enum: `tight`, `regular`, `loose`, `oversized`, `unknown`.
+  - Validates `length` enum: `cropped`, `short`, `regular`, `long`, `maxi`, `midi`, `unknown`.
+  - Validates `formality` enum: `casual`, `smart-casual`, `business`, `formal`, `activewear`, `lounge`, `unknown`.
 
 ### `server/services/visionService.js`
-- **Purpose**: Contains the integration with Google's Gemini GenAI to perform vision tagging.
-- **Why it exists**: Abstracting this into a "Service" separates the complex AI logic from the HTTP controllers, keeping the architecture clean.
-- **Details**: Uses `gemini-2.5-flash` to extract tags. A strict `responseSchema` is passed in the config, ensuring that Gemini natively replies in the exact JSON format that matches our Zod `ClothingSchema`.
+- **Purpose**: Integrates with Google's Gemini GenAI to analyze uploaded clothing photos.
+- **How it works**:
+  - Converts image file buffers into Base64 inline data parts.
+  - Queries Google Gemini (`gemini-3.6-flash`) using `@google/genai`.
+  - Uses `responseSchema` and `responseMimeType: 'application/json'` to force Gemini to respond natively in JSON conforming strictly to our clothing attribute schema.
+  - Analyzes category, subtype, primary color, pattern, fit, length, and formality.
 
 ### `server/controllers/clothesController.js`
-- **Purpose**: Contains the core business logic (the "C" in MVC) handling HTTP requests for the `/api/clothes` endpoints.
-- **How it works**:
-  - `uploadCloth`: Handles the complex ingestion pipeline. It uploads the image to Supabase Storage, calls the `visionService` to get tags, validates those tags with Zod, and inserts the result into the Postgres DB. Critically, it wraps this in a `try/catch`. If the Postgres insert fails, the `catch` block checks if an image was uploaded to Storage and issues a `remove()` command to delete it, preventing "orphaned" storage files.
-  - `getClothes`: Fetches all clothing rows for the logged-in user. It maps over them and generates temporary (1-hour) Signed URLs from Supabase Storage so the frontend can securely display the images.
-  - `updateCloth`: A PATCH route allowing the user to manually correct AI tags. It scopes the database update explicitly to `req.user.id`.
-  - `deleteCloth`: Deletes both the database row AND the file in Supabase Storage.
+- **Purpose**: Core controller handling CRUD operations for clothing items.
+- **Methods**:
+  - `uploadCloth`: Orchestrates the complete upload pipeline:
+    1. Validates file presence in `req.file`.
+    2. Generates a unique user-scoped storage path: `<user_id>/<uuid>.<ext>`.
+    3. Uploads the image buffer to Supabase Storage (`private-wardrobe`).
+    4. Calls `visionService.extractClothingAttributes` to obtain AI tags.
+    5. Validates tags with `ClothingSchema.parse()`.
+    6. Inserts the record into the `clothes` database table.
+    7. **Automated Rollback Safety**: If the database insert fails, a catch block automatically deletes the newly uploaded file from Supabase Storage via `remove([fileName])`, preventing orphaned files.
+  - `getClothes`: Retrieves all clothes owned by `req.user.id` ordered by creation date. Maps each item through `createSignedUrl` to provide temporary 1-hour secure viewing URLs.
+  - `updateCloth`: Allows users to manually correct AI tags via a PATCH request. Uses `ClothingSchema.partial()` to validate changes and strictly scopes updates to `req.user.id`.
+  - `deleteCloth`: Retrieves the clothing item, deletes the image file from Supabase Storage, and deletes the row from PostgreSQL.
 
 ### `server/routes/clothesRoutes.js`
-- **Purpose**: Wires the controller functions to the correct HTTP methods and URLs (GET, POST, PATCH, DELETE).
-- **Why it exists**: It applies the `requireAuth` middleware to the entire route block, guaranteeing every `/api/clothes` route is locked down by authentication.
+- **Purpose**: Maps `/api/clothes` endpoints and enforces authentication.
+- **Endpoints**:
+  - `POST /api/clothes/upload` -> `upload.single('image')`, `uploadCloth`
+  - `GET /api/clothes` -> `getClothes`
+  - `PATCH /api/clothes/:id` -> `updateCloth`
+  - `DELETE /api/clothes/:id` -> `deleteCloth`
 
 ---
 
-## 2. Frontend Next.js Architecture
+## 2. Frontend Wardrobe Architecture
 
 ### `client/src/lib/api.ts`
-- **Purpose**: An Axios utility instance used globally by the frontend to communicate with the Express backend.
-- **How authentication flows**: It implements an Axios Interceptor. Every time an API request is made, the interceptor pauses the request, calls `supabase.auth.getSession()` to fetch the current user's session token, and automatically attaches it as the `Authorization: Bearer <token>` header. This ensures the Express backend always receives the authenticated context.
+- **Purpose**: Centralized Axios API client and Supabase browser client setup.
+- **How it works**:
+  - Exports `supabase` created with `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+  - Configures an Axios instance with base URL `NEXT_PUBLIC_API_URL` (default: `http://localhost:5000/api`).
+  - Implements an **Axios Request Interceptor** that dynamically fetches the active Supabase session token (`supabase.auth.getSession()`) and injects it into `Authorization: Bearer <token>` on every outgoing request.
 
 ### `client/src/types/clothing.ts`
-- **Purpose**: Defines TypeScript interfaces (types) for the frontend.
-- **Why it exists**: Ensuring type safety across the frontend. It maps exactly to what the Express backend (and Zod) outputs, enabling autocomplete and preventing typo-based bugs in Next.js.
+- **Purpose**: Shared TypeScript interface defining `ClothingItem`.
+- **Attributes**: `id`, `user_id`, `storage_path`, `image_url`, `category`, `subtype`, `primary_color`, `pattern`, `fit`, `length`, `formality`, `created_at`.
 
 ### `client/src/app/wardrobe/page.tsx`
-- **Purpose**: The main Digital Closet User Interface.
-- **How it works**:
-  - Contains an interactive drag-and-drop / click-to-upload zone.
-  - Manages frontend states like `loading`, `uploading`, and `clothes` array.
-  - When an image is uploaded, it handles the POST request via FormData and triggers a re-fetch of the clothes list to retrieve the newly generated Signed URL from the backend.
-  - Renders the image grid and the UI tag "badges" to visualize the AI's analysis.
-  - Includes a modal form to submit PATCH requests for manually correcting tags.
+- **Purpose**: The Digital Closet user interface.
+- **Features**:
+  - **Multi-File Batch Upload Queue**: Users can select multiple clothing photos at once. The queue tracks each file with progressive states (`pending` -> `uploading` -> `analyzing` -> `completed` / `failed`).
+  - **Memory Management**: Generates object preview URLs via `URL.createObjectURL` and guarantees cleanup using `URL.revokeObjectURL` on file removal or component unmount.
+  - **Visual Wardrobe Grid**: Displays clothing cards with signed image previews, category labels, and tag badges (color, formality, fit).
+  - **Tag Editor Modal**: Allows users to inspect and manually adjust tags assigned by Gemini Vision.
+  - **Item Deletion**: Confirms deletion and removes the item from both the database and cloud storage.
 
 ---
 
-# OOTD Genie Phase 3 Implementation Breakdown
+# Phase 3: Recommendation Engine, Weather & AI Stylist
 
-## 1. Backend Schemas & Data Validation
+## 1. Backend Schemas & Context Services
 
 ### `server/schemas/outfitSchema.js`
-- **Purpose**: Defines a strict Zod schema for the outfit generation HTTP requests (`GenerateOutfitSchema`).
-- **Why it exists**: It ensures that the client provides valid data before the server begins heavy computation. It validates the `occasion` enum, ensures coordinates are numbers, and guarantees that any arrays of excluded items are properly formatted UUIDs.
-
-## 2. Recommendation & AI Services
+- **Purpose**: Defines request validation for the outfit generation endpoint using Zod (`GenerateOutfitSchema`).
+- **Validations**:
+  - `occasion`: Required enum (`casual`, `smart-casual`, `business`, `formal`, `activewear`, `lounge`).
+  - `time_of_day`: Optional enum (`morning`, `afternoon`, `evening`, `night`).
+  - `latitude` / `longitude`: Optional coordinates validated as numbers within valid geographic ranges (-90 to 90, -180 to 180).
+  - `manual_climate`: Optional manual override enum (`hot`, `warm`, `mild`, `cold`, `very_cold`).
+  - `exclude_item_ids`: Array of UUIDs to omit from recommendations.
+  - `exclude_combinations`: 2D array of UUIDs representing previously rejected outfits.
 
 ### `server/services/weatherService.js`
-- **Purpose**: Fetches real-time weather data based on the user's latitude and longitude using the Open-Meteo API.
-- **Why it exists**: Contextual awareness is the core feature of OOTD Genie. This service translates raw temperatures and cryptic WMO weather codes into easy-to-understand strings (e.g., `very_cold`, `Rain / Drizzle`) that the styling engine can use.
-- **Details**: It includes a custom, highly efficient in-memory JavaScript `Map` to cache weather requests for 10 minutes. This prevents spamming the external API and drastically speeds up outfit generation times. It also features robust fallback logic if the user provides invalid coordinates or the API goes down.
-
-### `server/services/outfitService.js`
-- **Purpose**: The "Heuristic Engine." This is the deterministic, mathematical core of the styling algorithm.
-- **Why it exists**: Passing an entire wardrobe (potentially hundreds of items) to an LLM like Gemini is too slow, expensive, and prone to hallucinations. This service acts as a powerful filter before Gemini is even involved.
-- **Details**: 
-  - First, it verifies the user actually has enough clothes (throwing a `422 INSUFFICIENT_WARDROBE` error if not).
-  - It rapidly generates outfits by combining tops, bottoms, dresses, and optionally shoes/outerwear, explicitly avoiding items the user just rejected.
-  - It runs a strict 0-100 scoring gauntlet on every outfit. It algorithmically penalizes bad ideas (e.g., heavy coats in hot weather, clashing patterns, oversized-on-oversized fits) and rewards good ones (e.g., matching formalities, balanced layers).
-  - It mathematically isolates the Top 10 best possible outfits.
-
-### `server/services/geminiService.js`
-- **Purpose**: Interfaces with the `gemini-2.5-flash` AI to act as the final "Stylist."
-- **Why it exists**: While the `outfitService` is great at math and rules, Gemini is great at aesthetics and subjective fashion logic. 
-- **Details**: It takes the Top 10 mathematical candidates and asks Gemini to pick the single best one and write a styling rationale for the user. Crucially, it wraps this API call in a `try/catch`. If Gemini hallucinates an invalid index or times out, the service safely falls back to index `0` (the mathematically highest-scoring outfit), ensuring the app never crashes during generation.
-
-## 3. Controllers & Routing
-
-### `server/controllers/outfitController.js`
-- **Purpose**: The orchestrator for the entire Phase 3 pipeline.
+- **Purpose**: Fetches and translates live weather data using the Open-Meteo API.
 - **How it works**:
-  1. Validates the incoming request body using Zod.
-  2. Calls the `weatherService` to get the context.
-  3. Fetches the user's entire inventory from Supabase.
-  4. Calls the `outfitService` to mathematically prune and score the top candidates.
-  5. Passes the candidates to the `geminiService` for final selection.
-  6. Reuses the exact Signed URL generation logic from Phase 2 to securely grant temporary access to the winning item images.
-  7. Returns the complete package (the outfit, rationale, and weather context) to the client.
+  - Validates coordinates, falling back to sensible defaults (`26.45, 80.33`) if coordinates are missing or out of range.
+  - **In-Memory Caching**: Maintains a `weatherCache` Map with a 10-minute TTL (`CACHE_DURATION_MS = 10 * 60 * 1000`). Repeated outfit generations within 10 minutes avoid redundant external HTTP requests.
+  - Translates raw temperatures into five discrete styling categories:
+    - `< 10°C`: `very_cold`
+    - `10°C - 15°C`: `cold`
+    - `15°C - 22°C`: `mild`
+    - `22°C - 28°C`: `warm`
+    - `>= 28°C`: `hot`
+  - Maps WMO Weather Codes to descriptive strings (`Clear`, `Partly Cloudy / Overcast`, `Fog`, `Rain / Drizzle`, `Snow`, `Thunderstorm`).
+  - Returns structured context including `temperature`, `classification`, `weather_code`, `description`, `is_rainy`, and `is_day`.
+  - Fallback safety: If Open-Meteo is unreachable, gracefully returns a mild clear weather context rather than failing the request.
 
-### `server/routes/outfitRoutes.js`
-- **Purpose**: Exposes the `POST /api/outfits/generate` endpoint.
-- **Why it exists**: It cleanly maps the controller to the URL and ensures the route is securely protected behind the `requireAuth` middleware.
+### `server/controllers/weatherController.js` & `server/routes/weatherRoutes.js`
+- **Purpose**: Exposes a standalone `GET /api/weather` endpoint.
+- **Why it exists**: Enables the frontend to proactively fetch the user's weather context independently of outfit generation (e.g., when loading the Styling Studio). Protected by `requireAuth`.
 
 ---
 
-# OOTD Genie Phase 4 Implementation Breakdown
+## 2. Recommendation Algorithm & AI Stylist
 
-## 1. Backend Database & Controllers
+### `server/services/outfitService.js` (The Heuristic Engine)
+- **Purpose**: The deterministic mathematical filtering and scoring engine.
+- **Why it exists**: Wardrobes can contain hundreds of items. Passing all raw combinations to an LLM is slow, expensive, and subject to hallucinations. This service algorithmically narrows combinations down to the **Top 10** best candidates.
+- **How it works**:
+  1. **Slot Partitioning & Validation**: Divides available clothes into slots (`top`, `bottom`, `dress`, `outerwear`, `shoes`, `accessories`). If the user does not have at least (one top AND one bottom) OR (one dress), it throws `INSUFFICIENT_WARDROBE` (HTTP 422).
+  2. **Candidate Generation**:
+     - Generates base pairings: `[Top + Bottom]` and `[Dress]`.
+     - Appends complementary items: shoes (if available) and outerwear (when cold or mild).
+     - Filters out combinations present in `excludeCombos`.
+     - Caps candidates at 50 to maintain high performance.
+  3. **0-100 Heuristic Scoring Rubric**:
+     - **Base Score**: 50 points.
+     - **Occasion Alignment (+20 pts)**: +5 points for each piece whose formality matches the requested occasion.
+     - **Weather Suitability (+25 pts)**:
+       - Warm/Hot: Heavy outerwear penalizes -15 pts; shorts/cropped items add +10 pts; long garments penalize -5 pts.
+       - Cold/Very Cold: Outerwear adds +15 pts (lack of outerwear penalizes -10 pts); long garments add +10 pts; shorts penalize -10 pts.
+     - **Silhouette & Proportion (+20 pts)**: Exactly 1 oversized garment awards +10 pts (balanced silhouette); 2 or more oversized garments penalize -15 pts (unbalanced).
+     - **Color Harmony (+15 pts)**: All-monochrome neutral looks (all gray/beige/white) penalize -10 pts; varied or balanced color palettes award +10 pts.
+     - **Pattern Control (+10 pts)**: Exactly 1 patterned statement piece awards +10 pts; 2 or more conflicting patterns penalize -20 pts.
+     - **Completeness (+10 pts)**: Outfits including shoes award +5 pts; accessories award +5 pts.
+  4. Sorts candidates by score descending and returns the **Top 10 Candidates**.
+
+### `server/services/geminiService.js` (The AI Stylist)
+- **Purpose**: Employs Google Gemini (`gemini-3.6-flash`) as the final subjective stylist.
+- **How it works**:
+  - Takes the top 10 mathematically scored candidates, along with the weather and occasion context.
+  - Submits them to Gemini with a structured JSON schema requiring `selected_candidate_index` and `styling_rationale`.
+  - Asks Gemini to select the most aesthetically cohesive outfit and compose an engaging 2-3 sentence rationale.
+  - **Resilience & Fallback**: If Gemini returns an invalid candidate index, times out, or encounters an API error, the service catches the exception and safely defaults to candidate `0` (the highest mathematically scored outfit) with a fallback rationale, ensuring the user experience never breaks.
+
+### `server/controllers/outfitController.js` (`generateOutfit`)
+- **Purpose**: Orchestrates the entire generation pipeline.
+- **Workflow**:
+  1. Validates input body with `GenerateOutfitSchema`.
+  2. Pulls weather via `weatherService` (or applies manual climate override).
+  3. Queries the user's inventory from Supabase.
+  4. Runs candidate generation and heuristic scoring in `outfitService`.
+  5. Selects winning outfit and rationale via `geminiService`.
+  6. Generates 1-hour signed URLs for each winning item's image.
+  7. Returns `{ success: true, outfit: { items, styling_rationale, score, weather_context, occasion } }`.
+
+### `server/routes/outfitRoutes.js`
+- **Purpose**: Exposes outfit API endpoints protected by `requireAuth`.
+- **Endpoints**:
+  - `POST /api/outfits/generate` -> `generateOutfit`
+
+---
+
+# Phase 4: Outfit Persistence, Gallery & Optimistic UI
+
+## 1. Database Migrations & Persistence Logic
 
 ### `server/db/migrations/phase4_update.sql`
-- **Purpose**: Alters the existing `outfits` table to add persistence columns.
-- **Why it exists**: While Phase 1 set up the core relational links, Phase 4 requires storing the contextual metadata of an outfit so that when a user looks back at their gallery, they know *why* an outfit was suggested (the temperature, weather, time of day, and whether they favorited it).
+- **Purpose**: Extends the `outfits` table to store metadata for saved outfits.
+- **Columns Added**:
+  - `temperature NUMERIC`: Ambient temperature at generation time.
+  - `weather_category TEXT`: Weather classification (e.g., `mild`, `cold`).
+  - `time_of_day TEXT`: Selected time of day (e.g., `morning`, `evening`).
+  - `is_favorite BOOLEAN NOT NULL DEFAULT false`: Favorited bookmark flag.
 
-### `server/controllers/outfitController.js` (Updates)
-- **Purpose**: Added the core CRUD (Create, Read, Update, Delete) methods for saving outfits to the database.
-- **How it works**:
-  - `saveOutfit`: This uses strict transactional logic. First, it queries the database to ensure the `req.user.id` actually owns every single clothing item ID being saved (preventing malicious ID spoofing). Then, it inserts the parent outfit record, followed by the `outfit_items` junction records. If the junction insert fails, it immediately rolls back by deleting the parent outfit, preventing "ghost" outfits from cluttering the database.
-  - `getSavedOutfits`: Executes an advanced Supabase relational query. It fetches outfits and simultaneously joins the nested `clothing_item` data through the junction table. It then generates Signed URLs for every image in one highly optimized pass.
-  - `toggleFavoriteOutfit` & `deleteOutfit`: Simple, fast mutations strictly scoped to the `req.user.id` to prevent unauthorized modification.
+### `server/controllers/outfitController.js` (Phase 4 CRUD Updates)
+- **`saveOutfit`**:
+  - Validates that `item_ids` is a non-empty array.
+  - **Ownership Verification**: Queries Supabase to guarantee that every single item ID in `item_ids` belongs to `req.user.id`, preventing cross-user spoofing.
+  - Inserts parent outfit into `outfits`.
+  - Inserts junction records into `outfit_items`.
+  - **Rollback Protection**: If inserting junction records fails, it deletes the newly created parent outfit to prevent orphaned database records.
+- **`getSavedOutfits`**:
+  - Queries `outfits` with a relational join on `outfit_items` and nested `clothes`.
+  - Generates signed URLs for every clothing item in the saved outfits.
+  - Orders results by `created_at` descending.
+- **`toggleFavoriteOutfit`**:
+  - Updates `is_favorite` for `outfits` strictly matching `id` and `user_id: req.user.id`.
+- **`deleteOutfit`**:
+  - Deletes the outfit record matching `id` and `user_id: req.user.id`. PostgreSQL cascade rules automatically clean up associated `outfit_items`.
 
-## 2. Frontend React UI
+### `server/routes/outfitRoutes.js` (Complete Route Mapping)
+- `POST /api/outfits/generate`: Generates outfit recommendation.
+- `POST /api/outfits` / `POST /api/outfits/save`: Persists a generated outfit.
+- `GET /api/outfits`: Retrieves user's saved outfits with signed image URLs.
+- `PATCH /api/outfits/:id/favorite`: Toggles favorite status.
+- `DELETE /api/outfits/:id`: Deletes a saved outfit.
 
-### `client/src/lib/api.ts` (Updates)
-- **Purpose**: Added explicit wrapper functions (`generateOutfit`, `saveOutfit`, `getSavedOutfits`, etc.) around the Axios instance. 
-- **Why it exists**: Keeps the React components clean and purely focused on UI state, rather than worrying about HTTP headers and JSON parsing.
+---
+
+## 2. Frontend Styling Studio & Saved Gallery
+
+### `client/src/lib/api.ts` (API Client Extensions)
+- Exports typed helper functions wrapping Axios:
+  - `generateOutfit(payload)` -> `POST /outfits/generate`
+  - `saveOutfit(payload)` -> `POST /outfits/save`
+  - `getSavedOutfits()` -> `GET /outfits`
+  - `toggleFavorite(id, is_favorite)` -> `PATCH /outfits/:id/favorite`
+  - `deleteOutfit(id)` -> `DELETE /outfits/:id`
+  - `getWeatherContext(lat, lon)` -> `GET /weather`
 
 ### `client/src/app/studio/page.tsx`
-- **Purpose**: The interactive Styling Studio where users actually request new outfits.
+- **Purpose**: The interactive outfit generation studio.
 - **How it works**:
-  - Uses a `useEffect` hook on mount to automatically ping `navigator.geolocation` in the browser, silently fetching the user's local coordinates.
-  - Passes the coordinates and user selections (Occasion, Time of Day) to the backend `generateOutfit` pipeline.
-  - Beautifully renders the resulting Top-to-Bottom outfit using Next.js `<Image>` components, loading spinners, and the styling rationale in a stylist callout card.
-  - Includes a button to "Try Another," which passes the *current* items back to the API in the `exclude_combinations` array, guaranteeing a fresh look.
+  - **Geolocation Detection**: On mount, silently calls `navigator.geolocation.getCurrentPosition`. If permitted, fetches real-time weather from `/api/weather` and displays a local weather card.
+  - **Manual Climate Fallback**: If geolocation is denied or unavailable, renders a climate selector (`hot`, `warm`, `mild`, `cold`, `very_cold`) so generation is never blocked.
+  - **Occasion & Time Selection**: Dropdown selectors for formality and time of day.
+  - **Stylist Presentation**:
+    - Displays clothing items in a clean visual top-to-bottom layout with Next.js `<Image>` components.
+    - Highlights the AI stylist's rationale in a dedicated callout card.
+  - **"Try Another" (Regeneration)**:
+    - Allows the user to reject the current outfit.
+    - Passes the current outfit's clothing item IDs in `exclude_combinations`, guaranteeing the recommendation engine produces a brand-new combination.
+  - **Save Outfit**: Saves the outfit along with its climate snapshot and styling rationale to the database.
 
 ### `client/src/app/saved/page.tsx`
-- **Purpose**: The Gallery where users view their previously saved outfits.
-- **How it works**: 
-  - On mount, fetches all outfits via the `getSavedOutfits` route and renders them in a responsive CSS Grid layout.
-  - Implements **Optimistic UI Updates**. When a user clicks the "Heart" to favorite an outfit or the "Trash" to delete it, the React state is updated *instantly*, before the API call even finishes. This provides a lightning-fast, premium user experience. If the background API call fails, it quietly reverts the UI to the previous state.
+- **Purpose**: The user's visual gallery of favorited and saved outfits.
+- **Key Details**:
+  - Fetches saved outfits on mount and renders them in a responsive multi-column CSS grid.
+  - Renders a 2x2 collage preview of up to 4 items in each outfit card.
+  - Displays tags for occasion, climate, date created, and styling rationale.
+  - **Optimistic UI Updates**:
+    - **Favorite Toggle**: When the heart icon is clicked, the UI updates instantly. If the network request fails, it silently reverts to the previous state.
+    - **Delete Outfit**: Upon user confirmation, immediately removes the card from the UI. If the network request fails, it re-inserts the item and notifies the user.
+    - This provides a zero-latency, native-app feel.
+
+---
+
+# Phase 5: Architecture, End-to-End Data Flows & API Reference
+
+## 1. End-to-End Data Flow Diagrams
+
+### Flow A: Clothing Ingestion Pipeline
+```
+[User Browser]
+      │
+      │ 1. Uploads image file (JPEG/PNG/WEBP)
+      ▼
+[client: /wardrobe] (Upload queue: pending -> uploading -> analyzing)
+      │
+      │ 2. POST /api/clothes/upload (FormData + Bearer JWT)
+      ▼
+[server: requireAuth middleware] (Verifies JWT via Supabase Auth)
+      │
+      │ 3. Multer memory storage parses buffer
+      ▼
+[server: clothesController]
+      ├── 4. Upload buffer to Supabase Storage ('private-wardrobe/<user_id>/<uuid>.<ext>')
+      ├── 5. Send image buffer to Google Gemini 3.6 Flash (visionService)
+      ├── 6. Gemini returns structured JSON tags
+      ├── 7. Zod validates tags (ClothingSchema)
+      ├── 8. Insert record into Postgres ('clothes' table)
+      │      (If DB insert fails -> Rollback: delete uploaded file from Storage)
+      ▼
+[client: /wardrobe] (Marks status 'completed', re-fetches clothes with Signed URLs)
+```
+
+---
+
+### Flow B: Weather-Aware Outfit Recommendation Pipeline
+```
+[User in Studio] ──> Selects Occasion & Time of Day
+      │
+      │ 1. Browser queries navigator.geolocation (or user picks manual climate)
+      │ 2. POST /api/outfits/generate { occasion, time_of_day, latitude, longitude, exclude_combinations }
+      ▼
+[server: requireAuth] (Verifies Bearer JWT)
+      │
+      │ 3. weatherService checks in-memory Map cache (10 min TTL)
+      │    (If miss -> calls Open-Meteo API, calculates climate category)
+      ▼
+[server: outfitController]
+      │
+      │ 4. Fetches user inventory from Postgres ('clothes' table where user_id = req.user.id)
+      ▼
+[server: outfitService (Heuristic Engine)]
+      │
+      │ 5. Splits into slots: top, bottom, dress, outerwear, shoes, accessories
+      │ 6. Validates minimum required wardrobe items
+      │ 7. Generates candidate combinations (filtering out excluded combinations)
+      │ 8. Applies 0-100 deterministic scoring (occasion, weather, silhouette, color, pattern, completeness)
+      │ 9. Returns Top 10 mathematical candidates
+      ▼
+[server: geminiService (AI Stylist)]
+      │
+      │ 10. Sends Top 10 candidates + weather context to Gemini 3.6 Flash
+      │ 11. Gemini picks winning index and generates 2-3 sentence styling rationale
+      │     (Fallback to candidate 0 if Gemini fails or index is invalid)
+      ▼
+[server: outfitController]
+      │
+      │ 12. Generates temporary 1-hour Signed URLs for winning item images
+      ▼
+[client: Studio] (Renders outfit images, score, weather badge, and stylist rationale)
+```
+
+---
+
+### Flow C: Outfit Saving & Gallery Retrieval
+```
+[Studio: "Save Outfit" clicked]
+      │
+      │ 1. POST /api/outfits/save { item_ids, occasion, time_of_day, styling_rationale, temperature, weather_category }
+      ▼
+[server: outfitController.saveOutfit]
+      ├── 2. Verifies req.user.id owns ALL clothing items in item_ids
+      ├── 3. Inserts parent record into 'outfits'
+      ├── 4. Inserts junction records into 'outfit_items'
+      │      (If junction insert fails -> Rollback: deletes parent outfit)
+      ▼
+[Saved Gallery: /saved]
+      │
+      │ 5. GET /api/outfits
+      ▼
+[server: outfitController.getSavedOutfits]
+      ├── 6. Relational query: outfits joined with outfit_items and clothes
+      ├── 7. Generates 1-hour Signed URLs for all items
+      ▼
+[client: /saved] (Renders collage cards with Optimistic UI favorite & delete mutations)
+```
+
+---
+
+## 2. API Endpoint Reference Sheet
+
+| Method | Endpoint | Auth Required | Description | Request Body / Query Params |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/health` | No | Health check & timestamp | None |
+| `POST` | `/api/clothes/upload` | Yes (Bearer JWT) | Upload and auto-tag clothing item | Multipart `FormData` (`image` file) |
+| `GET` | `/api/clothes` | Yes (Bearer JWT) | Get user's wardrobe items | None |
+| `PATCH` | `/api/clothes/:id` | Yes (Bearer JWT) | Update clothing item tags | JSON: partial `ClothingSchema` |
+| `DELETE` | `/api/clothes/:id` | Yes (Bearer JWT) | Delete item from DB and Storage | URL param `:id` |
+| `GET` | `/api/weather` | Yes (Bearer JWT) | Fetch real-time weather context | Query: `latitude`, `longitude` |
+| `POST` | `/api/outfits/generate` | Yes (Bearer JWT) | Generate styled outfit | JSON: `GenerateOutfitSchema` |
+| `POST` | `/api/outfits/save` | Yes (Bearer JWT) | Save an outfit to user gallery | JSON: `{ item_ids, occasion, ... }` |
+| `GET` | `/api/outfits` | Yes (Bearer JWT) | Get all saved outfits with items | None |
+| `PATCH` | `/api/outfits/:id/favorite` | Yes (Bearer JWT) | Toggle favorite status | JSON: `{ is_favorite: boolean }` |
+| `DELETE` | `/api/outfits/:id` | Yes (Bearer JWT) | Delete saved outfit | URL param `:id` |
+
+---
+
+## 3. Environment Configuration Summary
+
+### Backend (`server/.env`)
+- `PORT=5000`: Backend server port.
+- `FRONTEND_URL=http://localhost:3000`: Frontend URL for CORS configuration.
+- `SUPABASE_URL`: Supabase project URL.
+- `SUPABASE_ANON_KEY`: Supabase anon key for public client calls.
+- `SUPABASE_SERVICE_ROLE_KEY`: Supabase service role secret key bypassing RLS.
+- `GEMINI_API_KEY`: Google Gemini GenAI API key.
+
+### Frontend (`client/.env.local`)
+- `NEXT_PUBLIC_SUPABASE_URL`: Supabase project URL accessible to browser.
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`: Supabase anon key for client authentication.
+- `NEXT_PUBLIC_API_URL=http://localhost:5000/api`: Express backend base URL.

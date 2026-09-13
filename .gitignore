@@ -43,3 +43,7 @@ Thumbs.db
 
 # TypeScript Build Info
 *.tsbuildinfo
+
+#skills
+.agents
+agent-skills
