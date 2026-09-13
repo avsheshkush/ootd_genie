@@ -54,7 +54,7 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/saved" className="hover:text-purple-600 transition-colors duration-200 flex items-center gap-1">
+                <Link href="/favorites" className="hover:text-purple-600 transition-colors duration-200 flex items-center gap-1">
                   Saved Outfits
                 </Link>
               </li>

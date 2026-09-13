@@ -97,3 +97,98 @@ ${JSON.stringify(candidates.map(c => ({
     return fallbackResponse;
   }
 };
+
+const directGenerationSchema = {
+  type: Type.OBJECT,
+  properties: {
+    outfits: {
+      type: Type.ARRAY,
+      description: "An array of 3 distinct, fully constructed outfits.",
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          item_ids: {
+            type: Type.ARRAY,
+            description: "An array of the string IDs of the clothing items chosen for this outfit",
+            items: {
+              type: Type.STRING
+            }
+          },
+          styling_rationale: {
+            type: Type.STRING,
+            description: "An engaging 2-3 sentence styling rationale explaining why this outfit is perfect for the weather and occasion"
+          }
+        },
+        required: ["item_ids", "styling_rationale"]
+      }
+    }
+  },
+  required: ["outfits"],
+};
+
+export const generateOutfitsDirectlyWithAI = async (inventory, weather, occasion, timeOfDay, excludeItemIds = []) => {
+  try {
+    // Filter out excluded items just in case
+    const availableItems = inventory.filter(item => !excludeItemIds.includes(item.id));
+
+    const prompt = `
+You are an expert AI fashion stylist. You are given a user's entire available clothing inventory.
+Your task is to construct 3 distinct, fully complete outfits from scratch using ONLY the items provided below.
+
+**CRITICAL RULES:**
+1. **Valid Outfit:** An outfit MUST consist of either:
+   - A Top AND a Bottom (e.g., shirt + pants)
+   - OR a Dress/One-piece.
+2. **Accessories:** If available in the inventory, you SHOULD add appropriate accessories (like shoes, bags, jewelry, outerwear) to complete the look.
+3. **Appropriateness:** The outfit MUST be highly appropriate for the given Occasion. For example, if the occasion is "Work" or "Business", the outfit MUST be professional and work-appropriate. Ensure formality matches the occasion.
+4. **Weather:** The outfit MUST be suitable for the given weather.
+
+Location: ${weather.city || 'Current location'}
+Weather: ${weather.temperature}°C, ${weather.description}
+Occasion: ${occasion}
+Time of Day: ${timeOfDay}
+
+**Available Inventory:**
+${JSON.stringify(availableItems.map(i => ({
+  id: i.id,
+  category: i.category,
+  subtype: i.subtype || '',
+  color: i.primary_color || '',
+  pattern: i.pattern || '',
+  fit: i.fit || '',
+  formality: i.formality || ''
+})), null, 2)}
+
+Return ONLY JSON containing the 3 constructed outfits. For each outfit, provide an array of the exact item \`id\` strings you selected, and an engaging 2-3 sentence styling rationale.
+`;
+
+    const response = await executeWithFallback(async (aiClient) => {
+      return await aiClient.models.generateContent({
+        model: process.env.GEMINI_STYLIST_MODEL || 'gemini-2.5-flash',
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: prompt }],
+          },
+        ],
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: directGenerationSchema,
+          temperature: 0.7
+        },
+      });
+    });
+
+    const result = JSON.parse(response.text);
+    
+    if (!result.outfits || !Array.isArray(result.outfits) || result.outfits.length === 0) {
+      console.warn('Gemini returned an invalid outfits array.');
+      return [];
+    }
+
+    return result.outfits;
+  } catch (error) {
+    console.error('Gemini Direct Outfit Generation Error:', error.message);
+    return [];
+  }
+};

@@ -66,7 +66,7 @@ export default function Navbar() {
   const isActive = (path: string) => pathname === path;
 
   // App routes that have their own sidebar layout, or standalone pages like Auth
-  const appRoutes = ['/dashboard', '/wardrobe', '/studio', '/saved', '/favorites', '/settings', '/outfits', '/auth'];
+  const appRoutes = ['/dashboard', '/wardrobe', '/studio', '/favorites', '/settings', '/outfits', '/auth'];
   if (pathname && appRoutes.some(route => pathname.startsWith(route))) {
     return null;
   }
@@ -106,7 +106,7 @@ export default function Navbar() {
                 <Link href="/dashboard" className={`font-medium text-sm transition-colors py-1 ${isActive('/dashboard') ? 'text-brand-dark border-b-2 border-brand-dark' : 'text-brand-dark/70 hover:text-brand-dark'}`}>Dashboard</Link>
                 <Link href="/wardrobe" className={`font-medium text-sm transition-colors py-1 ${isActive('/wardrobe') ? 'text-brand-dark border-b-2 border-brand-dark' : 'text-brand-dark/70 hover:text-brand-dark'}`}>Digital Closet</Link>
                 <Link href="/studio" className={`font-medium text-sm transition-colors py-1 ${isActive('/studio') ? 'text-brand-dark border-b-2 border-brand-dark' : 'text-brand-dark/70 hover:text-brand-dark'}`}>Styling Studio</Link>
-                <Link href="/saved" className={`font-medium text-sm transition-colors py-1 ${isActive('/saved') ? 'text-brand-dark border-b-2 border-brand-dark' : 'text-brand-dark/70 hover:text-brand-dark'}`}>Saved Outfits</Link>
+                <Link href="/favorites" className={`font-medium text-sm transition-colors py-1 ${isActive('/favorites') ? 'text-brand-dark border-b-2 border-brand-dark' : 'text-brand-dark/70 hover:text-brand-dark'}`}>Saved Outfits</Link>
               </>
             )}
           </div>
@@ -175,7 +175,7 @@ export default function Navbar() {
                <Link href="/dashboard" onClick={() => setIsMobileMenuOpen(false)} className="block py-3 text-brand-dark font-medium border-b border-brand-dark/5">Dashboard</Link>
                <Link href="/wardrobe" onClick={() => setIsMobileMenuOpen(false)} className="block py-3 text-brand-dark font-medium border-b border-brand-dark/5">Digital Closet</Link>
                <Link href="/studio" onClick={() => setIsMobileMenuOpen(false)} className="block py-3 text-brand-dark font-medium border-b border-brand-dark/5">Styling Studio</Link>
-               <Link href="/saved" onClick={() => setIsMobileMenuOpen(false)} className="block py-3 text-brand-dark font-medium border-b border-brand-dark/5">Saved Outfits</Link>
+               <Link href="/favorites" onClick={() => setIsMobileMenuOpen(false)} className="block py-3 text-brand-dark font-medium border-b border-brand-dark/5">Saved Outfits</Link>
                <button onClick={() => { setIsMobileMenuOpen(false); handleSignOut(); }} className="w-full text-left py-3 text-red-700 font-medium mt-2">Sign Out</button>
              </>
           )}

@@ -2,7 +2,7 @@ import { supabaseAdmin } from '../config/supabase.js';
 import { GenerateOutfitSchema } from '../schemas/outfitSchema.js';
 import { getWeatherData } from '../services/weatherService.js';
 import { generateCandidates } from '../services/outfitService.js';
-import { selectBestOutfits } from '../services/geminiService.js';
+import { selectBestOutfits, generateOutfitsDirectlyWithAI } from '../services/geminiService.js';
 
 export const generateOutfit = async (req, res) => {
   try {
@@ -37,6 +37,7 @@ export const generateOutfit = async (req, res) => {
     if (dbError) throw dbError;
     
     // 4. Generate & Score Candidates
+    /*
     let topCandidates;
     try {
       topCandidates = generateCandidates(
@@ -59,13 +60,30 @@ export const generateOutfit = async (req, res) => {
     
     // 5. Gemini Selection
     const geminiSelection = await selectBestOutfits(topCandidates, weather, input.occasion, input.time_of_day);
+    */
+
+    // NEW 4 & 5: Direct AI Generation (Temporary Replacement)
+    const geminiOutfits = await generateOutfitsDirectlyWithAI(
+      inventory, 
+      weather, 
+      input.occasion, 
+      input.time_of_day, 
+      input.exclude_item_ids
+    );
     
+    if (!geminiOutfits || geminiOutfits.length === 0) {
+      return res.status(422).json({ error: 'AI could not generate any combinations from your inventory.' });
+    }
+
     // 6. Verification and Signed URLs
-    // We map over each selected candidate up to a maximum of 3
-    const finalOutfits = await Promise.all(geminiSelection.selections.slice(0, 3).map(async (sel) => {
-      const candidate = topCandidates[sel.selected_candidate_index] || topCandidates[0];
+    // We map over each generated outfit up to a maximum of 3
+    const finalOutfits = await Promise.all(geminiOutfits.slice(0, 3).map(async (outfit) => {
+      // Map AI returned item_ids back to the actual inventory items
+      const outfitItems = outfit.item_ids
+        .map(id => inventory.find(i => i.id === id))
+        .filter(Boolean); // Filter out any undefined if AI hallucinates an ID
       
-      const itemsWithUrls = await Promise.all(candidate.items.map(async (item) => {
+      const itemsWithUrls = await Promise.all(outfitItems.map(async (item) => {
         const { data: urlData, error: urlError } = await supabaseAdmin.storage
           .from('private-wardrobe')
           .createSignedUrl(item.storage_path, 3600);
@@ -82,8 +100,8 @@ export const generateOutfit = async (req, res) => {
       return {
         id: tempId,
         items: itemsWithUrls,
-        styling_rationale: sel.styling_rationale,
-        score: candidate.score,
+        styling_rationale: outfit.styling_rationale,
+        score: 100, // Mock score since we aren't using the algorithm
         weather_context: weather,
         occasion: input.occasion
       };

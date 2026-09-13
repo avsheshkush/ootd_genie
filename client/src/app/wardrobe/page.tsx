@@ -29,6 +29,12 @@ export default function WardrobePage() {
   const [selectedItem, setSelectedItem] = useState<ClothingItem | null>(null);
   const [markingId, setMarkingId] = useState<string | null>(null);
 
+  // Filters & Search State
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState('All Items');
+  const [colorFilter, setColorFilter] = useState('');
+  const [sortBy, setSortBy] = useState('newest');
+
   // Queue states
   const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
   const [isProcessingQueue, setIsProcessingQueue] = useState(false);
@@ -194,6 +200,34 @@ export default function WardrobePage() {
     }
   };
 
+  const filteredClothes = clothes.filter(item => {
+    if (searchQuery) {
+      const searchStr = `${item.category} ${item.subtype || ''} ${item.primary_color || ''} ${item.pattern || ''}`.toLowerCase();
+      if (!searchStr.includes(searchQuery.toLowerCase())) return false;
+    }
+    
+    if (activeTab !== 'All Items') {
+      const tabCategoryMap: Record<string, string> = {
+        'Tops': 'top',
+        'Bottoms': 'bottom',
+        'Outerwear': 'outerwear',
+        'Dresses': 'dress',
+        'Shoes': 'shoes',
+        'Accessories': 'accessories'
+      };
+      if (item.category !== tabCategoryMap[activeTab]) return false;
+    }
+
+    if (colorFilter && item.primary_color?.toLowerCase() !== colorFilter.toLowerCase()) return false;
+    
+    return true;
+  }).sort((a, b) => {
+    if (sortBy === 'oldest') {
+      return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
+    }
+    return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+  });
+
   return (
     <div className="min-h-screen bg-brand-base flex">
       {/* LEFT SIDEBAR */}
@@ -244,7 +278,10 @@ export default function WardrobePage() {
               <div className="bg-brand-card p-6 rounded-2xl border border-brand-dark/5 shadow-[0_2px_10px_rgba(0,0,0,0.02)] flex items-center justify-center gap-5">
                 <Heart className="w-6 h-6 text-brand-dark" strokeWidth={1.5} />
                 <div className="text-left">
-                  <div className="text-[28px] leading-none font-medium text-brand-dark mb-1">12</div>
+                  <div className="text-[28px] leading-none font-medium text-brand-dark mb-1">
+                    {/* @ts-ignore */}
+                    {clothes.filter(c => c.is_favorite).length}
+                  </div>
                   <div className="text-[11px] text-brand-dark/60 font-medium tracking-wide">Favorites</div>
                 </div>
               </div>
@@ -261,17 +298,18 @@ export default function WardrobePage() {
 
             {/* Tabs Row */}
             <div className="flex overflow-x-auto hide-scrollbar gap-8 border-b border-brand-dark/10">
-              {['All Items', 'Tops', 'Bottoms', 'Outerwear', 'Dresses', 'Shoes', 'Accessories'].map((tab, i) => (
+              {['All Items', 'Tops', 'Bottoms', 'Outerwear', 'Dresses', 'Shoes', 'Accessories'].map((tab) => (
                 <button 
                   key={tab}
+                  onClick={() => setActiveTab(tab)}
                   className={`pb-4 text-[13px] font-medium whitespace-nowrap transition-colors relative ${
-                    i === 0 
+                    activeTab === tab 
                       ? 'text-brand-dark' 
                       : 'text-brand-dark/60 hover:text-brand-dark'
                   }`}
                 >
                   {tab}
-                  {i === 0 && (
+                  {activeTab === tab && (
                     <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-dark"></span>
                   )}
                 </button>
@@ -285,16 +323,39 @@ export default function WardrobePage() {
                 <input 
                   type="text" 
                   placeholder="Search your clothes..." 
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full bg-brand-card border border-brand-dark/5 rounded-xl py-3 pl-11 pr-4 text-[13px] text-brand-dark placeholder:text-brand-dark/40 focus:outline-none focus:ring-1 focus:ring-brand-dark/20 shadow-[0_2px_10px_rgba(0,0,0,0.02)] transition-shadow"
                 />
               </div>
               
               <div className="flex items-center gap-3 overflow-x-auto hide-scrollbar">
-                {['Color', 'Season', 'Occasion', 'Sort by'].map((filter) => (
-                  <button key={filter} className="flex items-center gap-2 px-4 py-3 bg-brand-card border border-brand-dark/5 rounded-xl text-[13px] font-medium text-brand-dark hover:bg-brand-dark/5 shadow-[0_2px_10px_rgba(0,0,0,0.02)] transition-colors whitespace-nowrap">
-                    {filter} <ChevronDown className="w-4 h-4 text-brand-dark/40" />
-                  </button>
-                ))}
+                <div className="relative">
+                  <select
+                    value={colorFilter}
+                    onChange={(e) => setColorFilter(e.target.value)}
+                    className="appearance-none flex items-center gap-2 px-4 py-3 bg-brand-card border border-brand-dark/5 rounded-xl text-[13px] font-medium text-brand-dark hover:bg-brand-dark/5 shadow-[0_2px_10px_rgba(0,0,0,0.02)] transition-colors pr-10 cursor-pointer"
+                  >
+                    <option value="">Any Color</option>
+                    <option value="black">Black</option>
+                    <option value="white">White</option>
+                    <option value="blue">Blue</option>
+                    <option value="red">Red</option>
+                    <option value="green">Green</option>
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-brand-dark/40 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+                <div className="relative">
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    className="appearance-none flex items-center gap-2 px-4 py-3 bg-brand-card border border-brand-dark/5 rounded-xl text-[13px] font-medium text-brand-dark hover:bg-brand-dark/5 shadow-[0_2px_10px_rgba(0,0,0,0.02)] transition-colors pr-10 cursor-pointer"
+                  >
+                    <option value="newest">Sort by: Newest</option>
+                    <option value="oldest">Sort by: Oldest</option>
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-brand-dark/40 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
                 <div className="flex bg-brand-card border border-brand-dark/5 rounded-xl p-1 shadow-[0_2px_10px_rgba(0,0,0,0.02)]">
                   <button className="p-2 bg-brand-dark text-brand-base rounded-[8px]"><LayoutGrid className="w-4 h-4" /></button>
                   <button className="p-2 text-brand-dark/40 hover:text-brand-dark"><List className="w-4 h-4" /></button>
@@ -307,23 +368,28 @@ export default function WardrobePage() {
               <div className="flex justify-center py-20">
                 <Loader2 className="animate-spin text-brand-dark w-8 h-8" />
               </div>
-            ) : clothes.length === 0 ? (
+            ) : filteredClothes.length === 0 ? (
               <div className="text-center py-24 bg-brand-card rounded-[24px] border border-brand-dark/5">
                 <div className="w-16 h-16 bg-brand-base rounded-full flex items-center justify-center mx-auto mb-5 border border-brand-dark/5">
                   <Shirt className="w-6 h-6 text-brand-dark/40" />
                 </div>
-                <h3 className="text-xl font-serif text-brand-dark mb-2">No clothes yet</h3>
-                <p className="text-brand-dark/60 text-sm mb-8">Upload some items to start building your smart closet.</p>
+                <h3 className="text-xl font-serif text-brand-dark mb-2">No matching clothes</h3>
+                <p className="text-brand-dark/60 text-sm mb-8">Try adjusting your filters or search query.</p>
                 <button
-                  onClick={() => setIsUploadModalOpen(true)}
+                  onClick={() => {
+                    setSearchQuery('');
+                    setActiveTab('All Items');
+                    setColorFilter('');
+                    setSortBy('newest');
+                  }}
                   className="inline-flex items-center gap-2 bg-brand-dark text-brand-base px-8 py-3.5 rounded-full hover:bg-brand-dark/90 transition-colors text-sm font-medium shadow-sm"
                 >
-                  <Plus size={16} /> Add First Item
+                  Clear Filters
                 </button>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-10">
-                {clothes.map((item) => {
+                {filteredClothes.map((item) => {
                   const itemTitle = `${item.primary_color || ''} ${item.subtype || item.category}`.trim() || 'Clothing item';
                   return (
                     <div key={item.id} className="group flex flex-col">
@@ -397,7 +463,7 @@ export default function WardrobePage() {
                   </button>
                 </div>
                 <div className="text-[13px] font-medium text-brand-dark/60">
-                  Showing 1-{Math.min(12, clothes.length)} of {clothes.length} items
+                  Showing 1-{Math.min(12, filteredClothes.length)} of {filteredClothes.length} items
                 </div>
               </div>
             )}
