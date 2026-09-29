@@ -56,9 +56,9 @@ ${JSON.stringify(candidates.map(c => ({
 })), null, 2)}
 `;
 
-    const response = await executeWithFallback(async (aiClient) => {
+    const response = await executeWithFallback(async (aiClient, model) => {
       return await aiClient.models.generateContent({
-        model: process.env.GEMINI_STYLIST_MODEL || 'gemini-2.5-flash',
+        model: model,
         contents: [
           {
             role: 'user',
@@ -70,9 +70,12 @@ ${JSON.stringify(candidates.map(c => ({
           responseSchema: responseSchema,
         },
       });
-    });
+    }, { modelType: 'stylist' });
 
-    const result = JSON.parse(response.text);
+    let jsonText = response.text || '';
+    // Strip markdown formatting if the model wraps the JSON
+    jsonText = jsonText.replace(/^```(json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+    const result = JSON.parse(jsonText);
     
     // Strict Index Validation & Fallback
     if (!result.selections || !Array.isArray(result.selections) || result.selections.length === 0) {
@@ -162,9 +165,9 @@ ${JSON.stringify(availableItems.map(i => ({
 Return ONLY JSON containing the 3 constructed outfits. For each outfit, provide an array of the exact item \`id\` strings you selected, and an engaging 2-3 sentence styling rationale.
 `;
 
-    const response = await executeWithFallback(async (aiClient) => {
+    const response = await executeWithFallback(async (aiClient, model) => {
       return await aiClient.models.generateContent({
-        model: process.env.GEMINI_STYLIST_MODEL || 'gemini-2.5-flash',
+        model: model,
         contents: [
           {
             role: 'user',
@@ -177,9 +180,12 @@ Return ONLY JSON containing the 3 constructed outfits. For each outfit, provide 
           temperature: 0.7
         },
       });
-    });
+    }, { modelType: 'stylist' });
 
-    const result = JSON.parse(response.text);
+    let jsonText = response.text || '';
+    // Strip markdown formatting if the model wraps the JSON
+    jsonText = jsonText.replace(/^```(json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+    const result = JSON.parse(jsonText);
     
     if (!result.outfits || !Array.isArray(result.outfits) || result.outfits.length === 0) {
       console.warn('Gemini returned an invalid outfits array.');
@@ -189,6 +195,9 @@ Return ONLY JSON containing the 3 constructed outfits. For each outfit, provide 
     return result.outfits;
   } catch (error) {
     console.error('Gemini Direct Outfit Generation Error:', error.message);
+    if (error.isAiUnavailable) {
+      throw error;
+    }
     return [];
   }
 };

@@ -117,6 +117,9 @@ export const generateOutfit = async (req, res) => {
     if (error.name === 'ZodError') {
       return res.status(400).json({ error: 'Validation failed', details: error.errors });
     }
+    if (error.isAiUnavailable || error.status === 503) {
+      return res.status(503).json({ error: error.message || 'Outfit generation is temporarily unavailable. Please try again in a moment.' });
+    }
     console.error('Outfit Generation Error:', error);
     res.status(500).json({ error: 'Failed to generate outfit.' });
   }

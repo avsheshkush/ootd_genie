@@ -39,9 +39,9 @@ const responseSchema = {
 
 export const extractClothingAttributes = async (fileBuffer, mimeType) => {
   try {
-    const response = await executeWithFallback(async (aiClient) => {
+    const response = await executeWithFallback(async (aiClient, model) => {
       return await aiClient.models.generateContent({
-        model: process.env.GEMINI_VISION_MODEL || 'gemini-2.5-flash',
+        model: model,
         contents: [
           {
             role: 'user',
@@ -63,7 +63,7 @@ export const extractClothingAttributes = async (fileBuffer, mimeType) => {
           responseSchema: responseSchema,
         },
       });
-    });
+    }, { modelType: 'vision' });
 
     let jsonString = response.text;
     
